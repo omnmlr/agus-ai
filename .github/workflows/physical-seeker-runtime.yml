@@ -71,10 +71,12 @@ jobs:
           node-version: "24"
       - name: Verify control-plane and Neon adapter
         run: |
+          npm ci --no-audit --no-fund
           npm ci --prefix services/control-plane --no-audit --no-fund
           npm ci --prefix deploy/neon --no-audit --no-fund
           npm test --prefix services/control-plane
           npm test --prefix deploy/neon
+          bash deploy/neon/verify-local.sh
       - name: Bundle operator deployment
         run: |
           set -euo pipefail

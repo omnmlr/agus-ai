@@ -81,7 +81,9 @@ if (action === 'serve') {
   }
   const { campaign } = await request('POST', '/campaigns', token, { projectId: project.id, title: 'Onboarding regression',
     objective: 'Verify signed evidence and safe cleanup for authorized Android testing.',
-    deadlineAt: Date.now() + 3_600_000, budgetTestUnits: tasks.reduce((total, entry) => total + entry.testUnits, 0), tasks });
+    deadlineAt: Date.now() + 3_600_000,
+    ...(journey === 'physical' && { visibility: 'invited', contributorIds: [contributor.user.id] }),
+    budgetTestUnits: tasks.reduce((total, entry) => total + entry.testUnits, 0), tasks });
   await request('POST', '/campaigns/' + campaign.id + '/launch', token, { expectedRevision: 1 });
   await writeFile(resolve(directory, 'seed.private.json'), JSON.stringify({ token, campaignId: campaign.id }), { mode: 0o600 });
 } else if (action === 'review') {

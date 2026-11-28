@@ -192,15 +192,40 @@ final class RuntimeState {
                     stream.write(bytes);
                     session.fsync(stream);
                 }
-                work.requireLive();
-                if (!prefs(context).edit().putBoolean("packagePending", true).commit()) throw new IllegalStateException("State unavailable");
-                session.commit(callback(context, "install", 1));
+                synchronized (STORAGE) {
+                    work.requireLive();
+                    if (!prefs(context).edit().putBoolean("packagePending", true).putInt("packageSession", id).commit()) {
+                        throw new IllegalStateException("State unavailable");
+                    }
+                    session.commit(callback(context, "install", 1));
+                }
             } catch (Exception error) {
-                try { installer.abandonSession(id); prefs(context).edit().remove("packagePending").commit(); }
+                try { installer.abandonSession(id); finishInstall(context, id); }
                 catch (RuntimeException uncertain) { /* Keep the job quarantined. */ }
                 throw error;
             }
         } finally { Files.deleteIfExists(apk.toPath()); }
+    }
+
+    static void finishInstall(Context context, int id) {
+        synchronized (STORAGE) {
+            var preferences = prefs(context);
+            if (preferences.getInt("packageSession", -1) == id) {
+                preferences.edit().remove("packagePending").remove("packageSession").commit();
+            }
+        }
+    }
+
+    private static void cancelPendingInstall(Context context) {
+        int session = prefs(context).getInt("packageSession", -1);
+        if (session < 0) return;
+        var installer = context.getPackageManager().getPackageInstaller();
+        try {
+            if (installer.getSessionInfo(session) != null) installer.abandonSession(session);
+            if (installer.getSessionInfo(session) == null) finishInstall(context, session);
+        } catch (RuntimeException uncertain) {
+            // A committed session can still be settling. Its final callback restores policy and suspends the package.
+        }
     }
 
     static void requestRemoval(Context context, Session work) {
@@ -269,11 +294,14 @@ final class RuntimeState {
         }
 
         void stop() {
-            stopped = true;
-            ProfileAdmin.restrictInstalls(context, true);
-            if (installedSignerMatches(context, this)) {
-                var policy = context.getSystemService(DevicePolicyManager.class);
-                policy.setPackagesSuspended(ProfileAdmin.component(context), new String[]{packageName}, true);
+            synchronized (STORAGE) {
+                stopped = true;
+                ProfileAdmin.restrictInstalls(context, true);
+                cancelPendingInstall(context);
+                if (installedSignerMatches(context, this)) {
+                    var policy = context.getSystemService(DevicePolicyManager.class);
+                    policy.setPackagesSuspended(ProfileAdmin.component(context), new String[]{packageName}, true);
+                }
             }
         }
 

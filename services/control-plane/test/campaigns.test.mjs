@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { verifyNativeReceipt } from '../../../packages/developer-client/src/native-receipt.mjs';
-import { apk, enroll, heartbeat, leaseProof, review, startTestPilot } from '../test-support/pilot-fixtures.mjs';
+import { apk, enroll, heartbeat, leaseProof, review, safePolicy, startTestPilot } from '../test-support/pilot-fixtures.mjs';
 
 const answers = {
   sequence: ['continue', 'review', 'continue'], expectedCode: 'single_continue', actualCode: 'multiple_continue',
@@ -217,4 +217,99 @@ test('redacted export requires both purpose grants, rejects foreign access and i
   assert.equal(stored.evidence, undefined);
   assert.deepEqual(stored.finding, { category: 'bug', result: 'failed' });
   await as(renewed, 'GET', '/assignments/' + offer.id + '/receipt', undefined, 404);
+});
+
+test('physical ARM64 pilot gates offers and grants and completes submission or emergency cleanup', async t => {
+  const deviceTarget = 'physical-arm64';
+  const { pilot, developer, first, as } = await setup(t, { env: { AGUS_NATIVE_PHYSICAL_PREVIEW: '1' } });
+  await as(first, 'POST', '/me/qualifications/duplicate-onboarding-v1/submissions', answers);
+  const enrollment = { deviceTarget, runtimeClass: 'phone_human', appVersion: '1', policyVersion: 'managed-profile-v1' };
+  pilot.config.pilot.physicalPreview = false;
+  await as(first, 'POST', '/me/runtime-enrollments', enrollment, 403);
+  pilot.config.pilot.physicalPreview = true;
+  await as(first, 'POST', '/me/runtime-enrollments', { ...enrollment, runtimeClass: 'phone_cooperative' }, 403);
+  const runtime = await enroll(pilot, first, 'phone_human', deviceTarget);
+  assert.equal(runtime.binding.deviceTarget, deviceTarget);
+  assert.equal(runtime.installation.deviceTarget, deviceTarget);
+  let sequence = 0;
+  const arm64 = { ...safePolicy, abi: 'arm64-v8a' };
+  const installationPath = '/runtime/installations/' + runtime.id;
+  const signal = async policy => (await pilot.request('POST', installationPath + '/heartbeat', {
+    credential: runtime.credential, body: heartbeat(runtime, ++sequence, policy),
+  })).installation.readiness;
+  assert.equal(await signal(safePolicy), 'unavailable');
+  assert.equal(await signal({ ...arm64, profileOwner: false }), 'unavailable');
+  assert.equal(await signal({ ...arm64, foreground: false }), 'unavailable');
+  assert.equal(await signal(arm64), 'ready');
+
+  const { project } = await as(developer, 'POST', '/projects', { name: 'Physical fixture' }, 201);
+  const { build } = await as(developer, 'POST', '/builds', {
+    name: 'Reviewed fixture', projectId: project.id, packageName: review.packageName,
+    sha256: review.sha256, apkBase64: apk.toString('base64'),
+  }, 201);
+  const task = { title: 'Physical completed test', instructions: 'Launch the reviewed offline fixture.',
+    kind: 'human_test', buildId: build.id, runtimeClass: 'phone_human', abi: 'arm64-v8a', count: 1 };
+  const { campaign } = await as(developer, 'POST', '/campaigns', {
+    projectId: project.id, title: 'Physical safety test', objective: 'Observe the managed profile lifecycle.',
+    tasks: [task, { ...task, title: 'Physical owner stop' }, { ...task, title: 'Physical disabled' },
+      { ...task, title: 'Excluded training', trainingEligible: true }],
+    deadlineAt: pilot.clock.now + 3_600_000, budgetTestUnits: 0, visibility: 'invited', contributorIds: [first.user.id],
+  });
+  await as(developer, 'POST', '/campaigns/' + campaign.id + '/launch', { expectedRevision: 1 });
+  const { assignments } = await as(first, 'GET', '/me/assignments');
+  const completed = assignments.find(item => item.task.title === task.title);
+  const interrupted = assignments.find(item => item.task.title === 'Physical owner stop');
+  const disabled = assignments.find(item => item.task.title === 'Physical disabled');
+  const ineligible = assignments.find(item => item.task.title === 'Excluded training');
+  const accept = (offer, status) => as(first, 'POST', '/me/assignments/' + offer.id + '/accept',
+    { termsDigest: offer.termsDigest, installationId: runtime.id, consent: true }, status);
+  assert.deepEqual(completed.eligibleInstallationIds, [runtime.id]);
+  assert.deepEqual(ineligible.eligibleInstallationIds, []);
+  await accept(ineligible, 409);
+  const claim = async offer => (await pilot.request('POST', installationPath + '/claim',
+    { credential: runtime.credential, body: { assignmentId: offer.id } })).lease;
+  const finish = async (lease, complete) => {
+    const prefix = '/runtime/leases/' + lease.id;
+    const document = JSON.parse(Buffer.from(lease.manifest.payload, 'base64'));
+    assert.equal(document.deviceTarget, deviceTarget);
+    assert.equal(document.build.sha256, review.sha256);
+    assert.deepEqual(await pilot.request('GET', prefix + '/build', { credential: lease.credential }), apk);
+    const signed = (path, kind, fields, status) => pilot.request('POST', prefix + '/' + path,
+      { credential: lease.credential, body: leaseProof(runtime, lease, kind, fields), status });
+    if (complete) {
+      await signed('report', 'report', { outcome: 'completed', observations: [] });
+    } else {
+      const stopped = await signed('stop', 'owner_stop', {});
+      assert.equal(stopped.lease.stop.reason, 'owner_stop');
+      await pilot.request('GET', prefix + '/build', { credential: lease.credential, status: 409 });
+      await signed('report', 'report', { outcome: 'completed', observations: [] }, 409);
+    }
+    await signed('cleanup', 'cleanup', { packageAbsent: false, installRestricted: true }, 409);
+    await signed('cleanup', 'cleanup', { packageAbsent: true, installRestricted: true });
+  };
+
+  const { assignment } = await accept(completed);
+  await finish(await claim(completed), true);
+  const submission = await as(first, 'POST', '/assignments/' + completed.id + '/submissions', {
+    attemptId: assignment.attempt.id, expectedVersion: 0, steps: ['Opened the reviewed fixture'],
+    expected: 'The fixture opens', actual: 'The fixture opened', result: 'passed', category: 'validation',
+  });
+  assert.equal(submission.assignment.state, 'submitted');
+
+  assert.equal(await signal(arm64), 'ready');
+  await accept(interrupted);
+  await finish(await claim(interrupted), false);
+  const afterStop = await as(first, 'GET', '/me/assignments');
+  assert.equal(afterStop.assignments.find(item => item.id === interrupted.id).state, 'interrupted');
+
+  assert.equal(await signal(arm64), 'ready');
+  await accept(disabled);
+  const lease = await claim(disabled);
+  pilot.config.pilot.physicalPreview = false;
+  const path = '/runtime/leases/' + lease.id;
+  await pilot.request('GET', path + '/build', { credential: lease.credential, status: 404 });
+  const retired = await pilot.request('GET', path, { credential: lease.credential });
+  assert.equal(retired.lease.stop.reason, 'preview_authorization_removed');
+  await pilot.request('POST', path + '/cleanup', { credential: lease.credential,
+    body: leaseProof(runtime, lease, 'cleanup', { packageAbsent: true, installRestricted: true }) });
 });

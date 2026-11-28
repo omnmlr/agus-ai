@@ -84,15 +84,15 @@ export function proof(key, value) {
   return { payload: bytes.toString('base64'), signature: sign('sha256', bytes, key).toString('base64') };
 }
 
-export async function enroll(pilot, person, runtimeClass = 'phone_cooperative') {
+export async function enroll(pilot, person, runtimeClass = 'phone_cooperative', deviceTarget) {
   const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const publicKey = keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
   const { enrollment } = await pilot.request('POST', '/me/runtime-enrollments', { credential: person.token,
-    body: { runtimeClass, appVersion: '1', policyVersion: 'managed-profile-v1' } });
+    body: { runtimeClass, appVersion: '1', policyVersion: 'managed-profile-v1', ...(deviceTarget && { deviceTarget }) } });
   const body = { publicKey, proof: proof(keys.privateKey, enrollment.binding) };
   const path = '/me/runtime-enrollments/' + enrollment.id + '/complete';
   const { installation, credential } = await pilot.request('POST', path, { credential: person.token, body });
-  return { keys, credential, id: installation.id, path, body };
+  return { keys, credential, id: installation.id, installation, binding: enrollment.binding, path, body };
 }
 
 export const heartbeat = (runtime, sequence, policy = safePolicy, windowSeconds = 180) => proof(runtime.keys.privateKey, {

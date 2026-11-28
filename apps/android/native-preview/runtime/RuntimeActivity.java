@@ -275,9 +275,12 @@ public class RuntimeActivity extends Activity {
     }
 
     private void openWindow() {
-        if (!RuntimeState.locallySafe(this)) { status("Device policy, power, storage or thermal checks failed."); return; }
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (!RuntimeState.stopNotificationAvailable(this)) {
             status("Enable the Stop notification to open a testing window.");
+            return;
+        }
+        if (!RuntimeState.locallySafe(this) || !ProfileAdmin.installRestricted(this)) {
+            status("Check Android work-profile policy, unlock state, battery, storage and temperature.");
             return;
         }
         windowId = UUID.randomUUID().toString();
@@ -446,8 +449,16 @@ public class RuntimeActivity extends Activity {
         var confirmation = PackageResult.confirmation;
         if (confirmation == null) { status("Android has no pending confirmation."); return; }
         PackageResult.confirmation = null;
+        if (confirmation.install()) {
+            var work = RuntimeState.live;
+            if (work == null || !work.eligible()) {
+                if (work != null) work.stop();
+                status("Installation authority ended. Complete cleanup.");
+                return;
+            }
+        }
         platformUi = true;
-        startActivity(confirmation);
+        startActivity(confirmation.intent());
     }
 
     private void launchFixture(RuntimeState.Session work) throws Exception {
