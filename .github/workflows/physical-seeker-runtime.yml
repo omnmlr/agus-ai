@@ -73,6 +73,8 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm ci --prefix services/control-plane --no-audit --no-fund
+          npm ci --prefix services/settlement --no-audit --no-fund
+          npm ci --prefix services/attestation --no-audit --no-fund
           npm ci --prefix deploy/neon --no-audit --no-fund
           npm test --prefix services/control-plane
           npm test --prefix deploy/neon
