@@ -3,8 +3,8 @@ param(
   [Parameter(Mandatory)][string]$FunctionZip,
   [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$FunctionSha256,
   [Parameter(Mandatory)][string]$CompanionApk,
-  [Parameter(Mandatory)][string]$RollbackZip,
-  [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$RollbackSha256,
+  [string]$RollbackZip,
+  [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$RollbackSha256,
   [Parameter(Mandatory)][int]$ExpectedActiveDeployment,
   [string]$AndroidSdk = (Join-Path $env:LOCALAPPDATA 'Android/Sdk'),
   [string]$CredentialStore = (Join-Path $env:USERPROFILE '.agus-deployment/mobileinfra.encrypted'),
@@ -12,6 +12,12 @@ param(
   [string]$ManifestPublicFile,
   [guid]$PublisherId,
   [guid]$ContributorId,
+  [guid]$ReviewerId,
+  [ValidateSet('NeonPreview','PaidPreflight','PauseNeon','StartStockholm','VerifyPaid','StopStockholm','ResumeNeon')]
+  [string]$Mode = 'NeonPreview',
+  [ValidatePattern('^[a-zA-Z0-9_.-]+$')][string]$StockholmSshAlias,
+  [ValidatePattern('^/[a-zA-Z0-9_/-]+$')][string]$StockholmReleaseDirectory,
+  [ValidatePattern('^[a-f0-9]{40}$')][string]$ReleaseRevision,
   [switch]$Activate
 )
 
@@ -129,10 +135,12 @@ function Get-ActiveFunction {
 function Publish-Function([string]$Zip, [hashtable]$Bindings) {
   $content = [Net.Http.MultipartFormDataContent]::new()
   try {
-    $part = [Net.Http.ByteArrayContent]::new([IO.File]::ReadAllBytes($Zip))
-    $part.Headers.ContentType = [Net.Http.Headers.MediaTypeHeaderValue]::new('application/zip')
-    $content.Add($part, 'zip', 'function.zip')
-    $content.Add([Net.Http.StringContent]::new('nodejs24'), 'runtime')
+    if ($Zip) {
+      $part = [Net.Http.ByteArrayContent]::new([IO.File]::ReadAllBytes($Zip))
+      $part.Headers.ContentType = [Net.Http.Headers.MediaTypeHeaderValue]::new('application/zip')
+      $content.Add($part, 'zip', 'function.zip')
+      $content.Add([Net.Http.StringContent]::new('nodejs24'), 'runtime')
+    }
     $content.Add([Net.Http.StringContent]::new((ConvertTo-Json -InputObject $Bindings -Compress)), 'environment')
     $response = $neon.PostAsync("$functionUrl/deployments", $content).GetAwaiter().GetResult()
     try {
@@ -165,7 +173,10 @@ function Wait-Deployment([int]$Id, [string[]]$RetainedBindings) {
 }
 
 $bundle = Confirm-Bundle $FunctionZip $FunctionSha256
-$rollback = Confirm-Bundle $RollbackZip $RollbackSha256
+$rollback = if ($Mode -eq 'NeonPreview') {
+  if (!$RollbackZip -or !$RollbackSha256) { throw 'The Neon bundle replacement requires the exact reviewed rollback ZIP.' }
+  Confirm-Bundle $RollbackZip $RollbackSha256
+}
 $apk = (Get-Item -LiteralPath $CompanionApk).FullName
 $tools = Join-Path $AndroidSdk 'build-tools/35.0.0'
 $apkOutput = & (Join-Path $tools 'apksigner.bat') verify --print-certs $apk
@@ -228,7 +239,20 @@ try {
     AGUS_NATIVE_REVIEWED_BUILDS = ConvertTo-Json -InputObject @($entry) -Compress
   }
 }
+if ($Mode -ne 'NeonPreview') {
+  if (!$preview.Count -or $ReviewerId -eq [guid]::Empty -or $ReviewerId -in @($PublisherId,$ContributorId)) {
+    throw 'Paid launch requires reviewed APKs and three distinct accounts for the publisher, contributor and independent reviewer.'
+  }
+  $preview.AGUS_PILOT_MEMBER_IDS = "$PublisherId,$ContributorId,$ReviewerId"
+  $preview.AGUS_PILOT_REVIEWER_IDS = $ReviewerId.ToString()
+  $preview.AGUS_NATIVE_PHYSICAL_DEVNET = '1'
+}
+if ($Mode -eq 'PaidPreflight') {
+  Write-Output "Paid preflight passed locally. Confirm Stockholm runtime bindings and the existing signer before starting the host."
+  return
+}
 if (!$Activate) {
+  if ($Mode -ne 'NeonPreview') { throw 'Use -Activate for the selected hosted operation, or PaidPreflight for local checks.' }
   Write-Output "Local preflight passed. Companion certificate $fingerprint. Expected rollback deployment $ExpectedActiveDeployment."
   return
 }
@@ -252,6 +276,82 @@ try {
   $retained = @($before.active_deployment.environment)
   foreach ($name in @('AGUS_DATABASE_URL','DATABASE_URL','DATABASE_URL_UNPOOLED','AGUS_GOOGLE_CALLBACK_URL','AGUS_AUTH_RETURN_URL','AGUS_GOOGLE_CLIENT_ID','AGUS_GOOGLE_CLIENT_SECRET','AGUS_RESEND_API_KEY','AGUS_SETTLEMENT_ENABLED')) {
     if ($retained -notcontains $name) { throw "The current deployment is missing $name." }
+  }
+  if ($Mode -ne 'NeonPreview') {
+    $native = [Uri]$before.invocation_url
+    if ($native.Scheme -ne 'https' -or $native.UserInfo -or $native.Query -or $native.Fragment) { throw 'The existing Neon invocation URL was not returned.' }
+    function Confirm-Maintenance([string]$Base, [bool]$Enabled) {
+      $response = $public.GetAsync($Base.TrimEnd('/') + '/api/v1/projects').GetAwaiter().GetResult()
+      try {
+        $body = ConvertFrom-Json ($response.Content.ReadAsStringAsync().GetAwaiter().GetResult())
+        $status = if ($Enabled) { 503 } else { 401 }
+        $code = if ($Enabled) { 'maintenance' } else { 'unauthorized' }
+        if ([int]$response.StatusCode -ne $status -or $body.error.code -ne $code) {
+          throw "Unexpected API readiness at $Base. Expected HTTP $status with $code."
+        }
+      } finally { $response.Dispose() }
+    }
+    function Invoke-Stockholm([string]$Phase, [string]$Bindings = '') {
+      if (!$StockholmSshAlias -or !$StockholmReleaseDirectory -or !$ReleaseRevision -or $StockholmReleaseDirectory.Contains('..')) {
+        throw 'Supply the existing Stockholm SSH alias, staged release directory and exact release revision.'
+      }
+      $ssh = (Get-Command ssh -ErrorAction Stop).Source
+      $command = "sudo -n bash '$StockholmReleaseDirectory/stockholm/mobile-paid-cutover.sh' '$Phase' '$StockholmReleaseDirectory' '$ReleaseRevision'"
+      if ($Bindings) {
+        $Bindings | & $ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -- $StockholmSshAlias $command
+      } else {
+        & $ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -- $StockholmSshAlias $command
+      }
+      if ($LASTEXITCODE -ne 0) { throw "The Stockholm $Phase operation failed." }
+    }
+    if ($Mode -eq 'PauseNeon') {
+      $previous = @(Get-HostedState)
+      if ($previous.Count -ne 1 -or $previous[0] -ne $fingerprint) { throw 'The candidate must retain the live Companion certificate.' }
+      Confirm-HostedPilot $false
+      Invoke-Stockholm 'prepare' (ConvertTo-Json -InputObject $preview -Compress)
+      $id = Publish-Function '' @{ AGUS_NEON_API_MAINTENANCE = '1' }
+      Wait-Deployment $id ($retained + @('AGUS_NEON_API_MAINTENANCE'))
+      Confirm-Maintenance $native.AbsoluteUri $true
+      Confirm-Maintenance $origin $true
+      Write-Output "Neon maintenance deployment $id retained the source from deployment $ExpectedActiveDeployment. Use $id for subsequent Stockholm phases."
+      return
+    }
+    Confirm-Maintenance $native.AbsoluteUri $true
+    if ($Mode -eq 'StartStockholm') {
+      Confirm-Maintenance $origin $true
+      Invoke-Stockholm 'start'
+      Write-Output 'Stockholm is healthy on loopback. Apply the reviewed AGUS vhost route and then run VerifyPaid.'
+    } elseif ($Mode -eq 'VerifyPaid') {
+      $actual = @(Get-HostedState)
+      if ($actual.Count -ne 1 -or $actual[0] -ne $fingerprint) { throw 'Stockholm returned an unexpected App Links certificate.' }
+      Confirm-HostedPilot $true
+      if (!$env:AGUS_DEMO_PUBLISHER_TOKEN) { throw 'Set the publisher session token in the protected operator process.' }
+      $request = [Net.Http.HttpRequestMessage]::new('GET', "$origin/api/v1/campaigns")
+      try {
+        $request.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $env:AGUS_DEMO_PUBLISHER_TOKEN)
+        $response = $public.SendAsync($request).GetAwaiter().GetResult()
+        try {
+          if (!$response.IsSuccessStatusCode) { throw 'Publisher cannot access the hosted campaign API.' }
+          $data = ConvertFrom-Json ($response.Content.ReadAsStringAsync().GetAwaiter().GetResult())
+          if ($data.fundingNetwork.cluster -ne 'devnet' -or $data.fundingNetwork.mint -ne '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU') {
+            throw 'The hosted campaign API has no approved Devnet USDC settlement route.'
+          }
+        } finally { $response.Dispose() }
+      } finally { $request.Dispose() }
+      Write-Output 'Hosted private preview presents the approved Devnet USDC funding route.'
+    } elseif ($Mode -eq 'StopStockholm') {
+      Confirm-Maintenance $origin $true
+      Invoke-Stockholm 'stop'
+    } elseif ($Mode -eq 'ResumeNeon') {
+      Confirm-Maintenance $origin $true
+      Invoke-Stockholm 'confirm-stopped'
+      $id = Publish-Function '' @{ AGUS_NEON_API_MAINTENANCE = '0' }
+      Wait-Deployment $id $retained
+      Confirm-Maintenance $native.AbsoluteUri $false
+      Confirm-HostedPilot $false
+      Write-Output "Neon resumed on deployment $id using the same source bundle."
+    }
+    return
   }
   if ($retained -contains 'AGUS_CAMPAIGN_SETTLEMENT_CLUSTER' -or $retained -contains 'AGUS_CAMPAIGN_SETTLEMENT_AUTOMATIC') {
     throw 'Existing campaign settlement settings require a separate reviewed cutover.'

@@ -35,7 +35,33 @@ sha256sum ./mobile-fixture-output/fixture.apk
 
 Both signer digests must match the existing Companion certificate. Distribute only `app-release.apk` to the founder. The control plane distributes the reviewed fixture inside the work profile. The CI review APK uses a debug certificate and is suitable for disposable installations. The unsigned CI artifact covers registration, earnings and profile setup. Build from source with the approved public pin for a work-enabled production update.
 
-## Deploy and enable the invited pilot
+## Activate the integrated paid release
+
+Use the APK and Stockholm host artifacts from the same release revision. The paid release is Companion version 0.3.0 and version code 3. The earlier signed 0.2.0 APK is a preview. Dispatch the release build with the existing public SPKI and run the signing step above with the protected production Companion certificate. Sign both the APK and the new reviewed fixture. The fixture goes to the publisher for upload.
+
+The production origin stays `https://agusai.grindcity.app`. The existing Stockholm AGUS stack runs the production API and its single reconciliation worker while the Neon Function is in API maintenance. The mobile release uses the existing database, Google and Resend settings, payout identities and edge. The Stockholm operator reuses the approved AGUS vhost and signer. The financial application stays on its own route and Compose project.
+
+1. Verify the deployment checksums and extract **agus-stockholm-paid-host** to a private staged directory on the existing Stockholm EC2 instance. Confirm the approved AGUS edge route, protected `/etc/agus-ai/runtime.env` and read-only campaign signer are in place. Copy the auth and database settings through the existing operator procedure. Do not reuse an unrelated database, redirect URL or settlement identity.
+2. Load the existing manifest signing key and Neon credential into the protected workstation process. Supply the publisher, contributor and a third existing dispute reviewer. Each account must be distinct. Keep the reviewer outside the invited contributor list. Populate the existing `$preview` argument map from the [PowerShell example below](#deploy-an-unpaid-neon-preview), omit its rollback ZIP arguments and add `ReviewerId`, `StockholmSshAlias`, `StockholmReleaseDirectory` and `ReleaseRevision`. Set `ExpectedActiveDeployment` to the current verified Neon deployment ID.
+3. Run the same operator script through these phases.
+
+```powershell
+.\deploy\neon\Activate-Companion.ps1 @preview -Mode PaidPreflight
+.\deploy\neon\Activate-Companion.ps1 @preview -Mode PauseNeon -Activate
+# Set $preview.ExpectedActiveDeployment to the returned maintenance deployment ID.
+.\deploy\neon\Activate-Companion.ps1 @preview -Mode StartStockholm -Activate
+# Apply the approved AGUS vhost route on the existing edge. Keep the same HTTPS domain.
+.\deploy\neon\Activate-Companion.ps1 @preview -Mode VerifyPaid -Activate
+```
+
+`PauseNeon` stages the reviewed images and separate protected runtime bindings on Stockholm. It then changes only `AGUS_NEON_API_MAINTENANCE` on Neon and verifies both the native invocation URL and public domain are paused. Neon inherits the exact active source bundle on this configuration-only update. The paid path therefore preserves deployment 10’s source for rollback without importing a substitute ZIP. `StartStockholm` requires both maintenance checks before it starts the existing worker. For `VerifyPaid`, set `AGUS_DEMO_PUBLISHER_TOKEN` in the protected process. It checks production health, the installed certificate association, private pilot authentication and the hosted Devnet USDC funding API.
+
+4. In the personal copy of AGUS, the contributor connects a Devnet payout wallet. The publisher uses a distinct, verified Devnet funding wallet and uploads the signed permissionless fixture. Create an invited campaign with `phone_cooperative`, `automated_test`, `arm64-v8a`, `app-launch`, actions `["describe","advance","describe"]`, zero test units and training disabled. Enter the founder-approved Devnet test USDC amount and disclose any partial payout. Request the quote and authorize the exact transfer in the funding wallet. Verify the finalized funding transaction before publishing.
+5. On the physical phone, register, open isolated mode, enroll in the Work copy, enable the stop notification, become available, accept the paid terms, and approve the reviewed APK in Android. Run the check, clean up and submit the signed result. The publisher reviews the submission. Verify the payout signature, mint, destination and finalized amount independently on Devnet. Check the settled entry in the personal AGUS earnings screen.
+
+For rollback after the paid service has taken work, drain active leases, resolve disputes, finish outstanding payouts and request campaign refunds. Move the approved AGUS route back to paused Neon before running `StopStockholm -Activate` and then `ResumeNeon -Activate` with the maintenance deployment ID. The script checks for active work and outstanding escrow before stopping Stockholm, confirms that the stack is stopped before resuming Neon, and restores the original source via a configuration-only update.
+
+## Deploy an unpaid Neon preview
 
 1. Record the live `mobileinfra` revision and rollback bundle on Neon project `old-fog-27608369`, branch `br-super-firefly-bgzy7s7x`. Verify `sha256sum -c SHA256SUMS.txt` in the operator archive and deploy its `agus-neon-function.zip` using the [existing Neon deployment procedure](../DEPLOYMENT.md#managed-https-target). Preserve the production database bindings, auth settings, Companion certificate, public origin and settlement settings.
 2. Set `AGUS_PRODUCT_PILOT=private-preview` and `AGUS_NATIVE_PHYSICAL_PREVIEW=1` for the approved trial. Set `AGUS_PILOT_MEMBER_IDS` to the existing account IDs of the authorized contributor and publisher. Load `AGUS_NATIVE_MANIFEST_PKCS8` from the existing signer and confirm its public key matches the APK pin. Configure `AGUS_NATIVE_REVIEWED_BUILDS` with the exact signed fixture digest, package `app.agus.preview.fixture`, component `.TestActivity`, certificate digest and approved `publisherId`. Existing approved entries may be retained.
@@ -64,9 +90,5 @@ $preview = @{
 ```
 
 The activation script checks both APK signatures, the fixture activity permission, and the manifest pin in both APKs against the operator key. It checks that the certificate matches the live Companion association and that the pilot changes from disabled to authentication-required after rollout. It inherits hosted bindings and checks for the prior disabled state after rollback. Use the signed fixture itself for the publisher upload.
-
-## Paid Devnet acceptance
-
-Record the successful attended ARM64 run, cleanup, and accepted publisher review before enabling any paid physical lane. Payment requires both a physical assignment rule scoped to the reviewed fixture and a Devnet settlement service configured for the campaign’s funding quote and independent transaction verification. Keep the Neon settlement bindings disabled. The existing Stockholm settlement override runs with the mounted operator keypair and requires an approved API cutover for funded campaign routes. Verify that cutover and the historical financial service separately before enabling the worker.
 
 The Android emulator workflow checks registration, device management, account earnings, unsupported-hardware messaging and a separately compiled local work-profile fixture. The local test build stays in CI. Complete the ARM64 work-profile and assignment checks on the actual handset before announcing physical support.

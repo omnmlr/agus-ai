@@ -65,6 +65,7 @@ final class PilotApi {
         String message = switch (code) {
             case "pilot_unavailable", "physical_preview_unavailable" -> "Reviewed phone work has not been activated on this server.";
             case "pilot_access_required" -> "This account has not been invited to reviewed phone work.";
+            case "wallet_required" -> "Connect and verify a distinct Devnet payout wallet in the personal copy of AGUS, then try again.";
             case "assignment_unavailable", "profile_unavailable" -> "This assignment is unavailable. Check your eligibility and try again.";
             default -> status == 401 ? "Sign in again to continue." : "AGUS could not complete the request (HTTP " + status + ").";
         };

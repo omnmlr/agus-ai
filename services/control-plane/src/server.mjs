@@ -2,7 +2,7 @@ import { purgeExpiredCampaignEvidence } from './campaign-retention.mjs';
 import { createCampaignSettlementWorker } from './campaign-escrow.mjs';
 import { createServer } from 'node:http';
 import { createApi } from './api.mjs';
-import { pilotConfig } from './pilot-policy.mjs';
+import { isDevnetCampaignNetwork, pilotConfig } from './pilot-policy.mjs';
 import { androidAppLinks, identityConfig } from './identity.mjs';
 import { createFileStore, createPgStore } from './store.mjs';
 
@@ -75,6 +75,9 @@ export async function createControlPlane({ env = process.env, overrides = {} } =
     }
     if (env.AGUS_CAMPAIGN_SETTLEMENT_AUTOMATIC === '1' && !config.campaignChain) {
       throw new Error('AGUS_CAMPAIGN_SETTLEMENT_AUTOMATIC requires campaign settlement configuration');
+    }
+    if (config.pilot?.physicalDevnet && !isDevnetCampaignNetwork(config.campaignChain?.network)) {
+      throw new Error('Paid ARM64 assignments require the verified Devnet USDC campaign settlement configuration');
     }
   } catch (error) {
     await store.close();

@@ -96,6 +96,11 @@ function revision(state, user, input, config, now) {
     && contributorIds.every(id => typeof id === 'string' && own(state.users, id) && id !== user.id)
     && (visibility === 'invited' ? contributorIds.length > 0 : contributorIds.length === 0),
   'Supply distinct contributor account IDs for invited campaigns');
+  if (config.pilot?.physicalDevnet && tasks.some(task => task.abi === 'arm64-v8a' && task.compensation)) {
+    requireCondition(visibility === 'invited' && [...config.pilot.reviewerIds].some(id =>
+      id !== user.id && !contributorIds.includes(id) && own(state.users, id)),
+    'Paid ARM64 campaigns require invited contributors and a separate dispute reviewer', 'reviewer_required');
+  }
   const value = {
     visibility, contributorIds,
     projectId: project.id, title: text(input.title, 'campaign title', 100), objective: text(input.objective, 'objective', 1_000),
@@ -263,7 +268,8 @@ function installationFor(state, user, assignment, id, now, pilot) {
   const task = assignmentTask(state, assignment);
   return installation?.ownerId === user.id && installation.runtimeClass === task.runtimeClass
     && (installation.deviceTarget !== physicalTarget
-      || physicalAssignmentAllowed(pilot, task, own(state.builds, task.buildId), assignment.ownerId))
+      || physicalAssignmentAllowed(pilot, task, own(state.builds, task.buildId), assignment.ownerId,
+        own(state.campaigns, assignment.campaignId), assignment))
     && publicInstallation(installation, now).readiness === 'ready' && installation.policy.apiLevel >= task.minimumApi
     && (!task.abi || installation.policy.abi === task.abi)
     && (task.maximumNetworkLatencyMs === null || (Number.isSafeInteger(installation.policy.networkLatencyMs)

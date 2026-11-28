@@ -20,7 +20,7 @@ for name in images.tar.gz compose.yml compose.campaign-settlement.yml revision.t
 done
 sha256sum --check --strict SHA256SUMS.txt
 
-runtime=/etc/agus-ai/runtime.env
+runtime=${AGUS_AI_RUNTIME_ENV:-/etc/agus-ai/runtime.env}
 signer=/etc/agus-ai/campaign-operator.json
 for file in "$runtime" "$signer"; do
   if [[ ! -f $file || -L $file ]]; then

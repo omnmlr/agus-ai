@@ -2,6 +2,12 @@ import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { badInput, decodeBase64, digest, hex256, object, requireCondition, stableJson } from './security.mjs';
 
 export const physicalTarget = 'physical-arm64';
+export function isDevnetCampaignNetwork(network) {
+  return network?.cluster === 'devnet'
+    && network.genesis === 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
+    && network.mint === '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
+    && network.decimals === 6;
+}
 export const nativeClasses = ['phone_human', 'phone_cooperative'];
 export const workProfilePolicy = 'managed-profile-v1';
 export const sdkVersion = 'cooperative-v1';
@@ -31,6 +37,11 @@ export function missing(condition, label) {
 
 export function pilotConfig(env) {
   const flag = env.AGUS_PRODUCT_PILOT;
+  const paidPhysical = env.AGUS_NATIVE_PHYSICAL_DEVNET ?? '0';
+  if (!['0', '1'].includes(paidPhysical) || (paidPhysical === '1' &&
+      (flag !== 'private-preview' || env.AGUS_NATIVE_PHYSICAL_PREVIEW !== '1'))) {
+    throw new Error('AGUS_NATIVE_PHYSICAL_DEVNET requires the private ARM64 preview');
+  }
   if (!flag || flag === '0') return null;
   const hosted = flag === 'private-preview';
   const physical = env.AGUS_NATIVE_PHYSICAL_PREVIEW ?? '0';
@@ -83,6 +94,7 @@ export function pilotConfig(env) {
   return {
     tier: hosted ? 'private-preview' : 'development',
     physicalPreview: physical === '1',
+    physicalDevnet: paidPhysical === '1',
     memberIds: hosted ? new Set(members) : null,
     reviewerIds: new Set(reviewerIds),
     manifestSigningKey: key,
@@ -104,14 +116,23 @@ export function reviewedWorkload(pilot, build, publisherId) {
   return null;
 }
 
-export function physicalAssignmentAllowed(pilot, task, build, publisherId) {
+export function physicalAssignmentAllowed(pilot, task, build, publisherId, campaign, assignment) {
   const human = task.runtimeClass === 'phone_human' && task.kind === 'human_test';
   const cooperative = task.runtimeClass === 'phone_cooperative' && task.kind === 'automated_test'
     && task.actions?.join(',') === 'describe,advance,describe';
-  return pilot?.physicalPreview === true && (human || cooperative) && task.abi === 'arm64-v8a' && task.scenario === 'app-launch'
-    && task.testUnits === 0 && task.stopTestUnits === 0 && !task.compensation && !task.trainingEligible
+  const reviewed = pilot?.physicalPreview === true && (human || cooperative) && task.abi === 'arm64-v8a' && task.scenario === 'app-launch'
+    && task.testUnits === 0 && task.stopTestUnits === 0 && !task.trainingEligible
     && build?.packageName === 'app.agus.preview.fixture'
     && reviewedWorkload(pilot, build, publisherId)?.component === 'app.agus.preview.fixture.TestActivity';
+  if (!reviewed || !task.compensation) return reviewed;
+  const quote = campaign?.escrow?.quote;
+  const revision = campaign?.revisions[assignment?.campaignRevision - 1];
+  const terms = assignment?.terms.compensation;
+  return pilot.physicalDevnet === true && cooperative && revision?.visibility === 'invited'
+    && [...pilot.reviewerIds].some(id => id !== publisherId && !revision.contributorIds.includes(id))
+    && Boolean(campaign.escrow.funding) && quote?.revisionSha256 === revision.sha256
+    && isDevnetCampaignNetwork(quote.network) && isDevnetCampaignNetwork(terms?.network)
+    && terms.amountAtoms === task.compensation.amountAtoms && terms.partialAtoms === task.compensation.partialAtoms;
 }
 
 export function p256PublicKey(encoded) {

@@ -132,8 +132,9 @@ export function revokeNativeInstallation(state, user, id, now) {
 export function issueNativeLease(state, installation, assignment, task, build, pilot, now) {
   const review = reviewedWorkload(pilot, build, assignment.ownerId);
   conflict(review, 'Build lacks publisher authorization and an operator-reviewed digest and signer', 'build_not_reviewed');
-  conflict(installation.deviceTarget !== physicalTarget || physicalAssignmentAllowed(pilot, task, build, assignment.ownerId),
-    'Physical preview requires the reviewed offline ARM64 human test', 'physical_workload_unavailable');
+  conflict(installation.deviceTarget !== physicalTarget || physicalAssignmentAllowed(pilot, task, build, assignment.ownerId,
+    own(state.campaigns, assignment.campaignId), assignment),
+  'Physical preview requires an eligible reviewed offline ARM64 assignment', 'physical_workload_unavailable');
   conflict(publicInstallation(installation, now).readiness === 'ready' &&
     assignment.state === 'reserved' && assignment.installationId === installation.id &&
     assignment.attempt.contributorId === installation.ownerId && assignment.reservationExpiresAt > now,

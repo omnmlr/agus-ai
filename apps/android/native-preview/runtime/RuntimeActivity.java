@@ -218,6 +218,7 @@ public class RuntimeActivity extends Activity {
                 }
             } else {
                 label(integrated() ? "Work profile enrolled" : RuntimeState.prefs(this).getString("runtimeClass", ""));
+                if (integrated()) label("For paid Devnet assignments, connect your payout wallet in Earnings in the personal copy of AGUS.");
                 button("Enable stop notification", () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 12));
                 button(integrated() ? "Make myself available" : "Open foreground window", this::openWindow);
                 button(integrated() ? "Find eligible assignments" : "Show my assignments", this::assignments);
@@ -393,7 +394,9 @@ public class RuntimeActivity extends Activity {
                 boolean canAccept = eligibleHere(item);
                 if (!canAccept) label("Open a compatible foreground testing window to accept this assignment.");
                 if (canAccept) button("Accept reviewed assignment", () -> new AlertDialog.Builder(this).setTitle("Authorize this foreground test?")
-                    .setMessage("Install only the reviewed fixture in this work profile. Android will ask for package approval.")
+                    .setMessage(terms == null ? "Android will ask you to approve installation of the reviewed app in this work profile."
+                        : "Android will ask you to approve the reviewed app. Your accepted terms bind the verified payout wallet. "
+                            + "Devnet test USDC has no monetary value.")
                     .setNegativeButton("Back", null).setPositiveButton("Authorize", (dialog, button) -> accept(item)).show());
                 button("Decline assignment", () -> run(() -> {
                     PilotApi.request("POST", "/me/assignments/" + item.optString("id") + "/decline", person, new JSONObject());
