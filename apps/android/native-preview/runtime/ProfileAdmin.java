@@ -11,8 +11,10 @@ public class ProfileAdmin extends DeviceAdminReceiver {
     static ComponentName component(Context context) { return new ComponentName(context, ProfileAdmin.class); }
 
     static boolean ownsProfile(Context context) {
-        return context.getSystemService(UserManager.class).isManagedProfile()
-            && context.getSystemService(DevicePolicyManager.class).isProfileOwnerApp(context.getPackageName());
+        var users = context.getSystemService(UserManager.class);
+        var policy = context.getSystemService(DevicePolicyManager.class);
+        return users != null && policy != null && users.isManagedProfile()
+            && policy.isProfileOwnerApp(context.getPackageName());
     }
 
     static void requireProfile(Context context) {

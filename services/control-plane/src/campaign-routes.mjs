@@ -60,11 +60,11 @@ export function campaignRoute(state, user, route, method, input, config, now, re
     if (operation && method === 'POST' && suffix === 'appeal') return appealQualification(state, user, operation, input, now);
   }
   if (resource === 'me' && id === 'assignments') {
-    if (!operation && method === 'GET') return listAssignments(state, user, now);
+    if (!operation && method === 'GET') return listAssignments(state, user, now, config.pilot);
     if (operation && suffix === 'training-consent' && ['GET', 'PUT', 'DELETE'].includes(method)) {
       return trainingConsent(state, user, operation, method, input, now);
     }
-    if (operation && suffix && method === 'POST') return contributorTransition(state, user, operation, suffix, input, now);
+    if (operation && suffix && method === 'POST') return contributorTransition(state, user, operation, suffix, input, now, config.pilot);
   }
   if (resource === 'me' && id === 'campaign-earnings' && !operation && method === 'GET') {
     return campaignEarnings(state, user);

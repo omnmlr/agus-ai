@@ -4,7 +4,7 @@ import { evidenceExpiresAt, purgeExpiredCampaignEvidence } from './campaign-rete
 import { createRun, getOwned, notice, publicRun, requestStop, terminal } from './domain.mjs';
 import { refreshLifecycles } from './person-routes.mjs';
 import { array, digest, requireCondition, stableJson, string } from './security.mjs';
-import { conflict, exact, integer, missing, nativeClasses, own, reviewedWorkload } from './pilot-policy.mjs';
+import { conflict, exact, integer, missing, nativeClasses, own, physicalAssignmentAllowed, physicalTarget, reviewedWorkload } from './pilot-policy.mjs';
 import { expireNativeLease, publicInstallation, stopNativeLease } from './native-runtime.mjs';
 import { qualified } from './qualifications.mjs';
 import { expectedTransaction, SCENARIOS } from './verification.mjs';
@@ -258,11 +258,13 @@ export function changeCampaign(state, user, id, action, input, config, now) {
   return { campaign: campaignView(campaign) };
 }
 
-function installationFor(state, user, assignment, id, now) {
+function installationFor(state, user, assignment, id, now, pilot) {
   const installation = own(state.runtimes, id);
   const task = assignmentTask(state, assignment);
-  return installation?.ownerId === user.id && installation.runtimeClass === task.runtimeClass &&
-    publicInstallation(installation, now).readiness === 'ready' && installation.policy.apiLevel >= task.minimumApi
+  return installation?.ownerId === user.id && installation.runtimeClass === task.runtimeClass
+    && (installation.deviceTarget !== physicalTarget
+      || physicalAssignmentAllowed(pilot, task, own(state.builds, task.buildId), assignment.ownerId))
+    && publicInstallation(installation, now).readiness === 'ready' && installation.policy.apiLevel >= task.minimumApi
     && (!task.abi || installation.policy.abi === task.abi)
     && (task.maximumNetworkLatencyMs === null || (Number.isSafeInteger(installation.policy.networkLatencyMs)
       && installation.policy.networkLatencyMs <= task.maximumNetworkLatencyMs)) ? installation : null;
@@ -276,7 +278,7 @@ function canSeeOffer(state, user, assignment, now) {
     && qualified(state, user.id, assignmentTask(state, assignment).skill, now);
 }
 
-function assignmentView(state, assignment, user, now) {
+function assignmentView(state, assignment, user, now, pilot) {
   const task = assignmentTask(state, assignment);
   const mine = assignment.attempt?.contributorId === user.id;
   const owned = assignment.ownerId === user.id;
@@ -293,7 +295,7 @@ function assignmentView(state, assignment, user, now) {
     slot: assignment.slot, state: assignment.state, terms: assignment.terms, termsDigest: assignment.termsDigest,
     expiresAt: assignment.reservationExpiresAt ?? assignment.deadlineAt, deadlineAt: assignment.deadlineAt,
     ...(canSeeOffer(state, user, assignment, now) && { eligibleInstallationIds: Object.keys(state.runtimes)
-      .filter(id => installationFor(state, user, assignment, id, now)) }),
+      .filter(id => installationFor(state, user, assignment, id, now, pilot)) }),
     ...(attempt && { attempt: { id: attempt.id, startedAt: attempt.startedAt,
       submissions: retain ? attempt.submissions : [], review: retain ? attempt.review : null,
       cleanup: lease?.cleanup ? 'confirmed' : lease ? lease.state : null,
@@ -307,13 +309,13 @@ function assignmentView(state, assignment, user, now) {
   };
 }
 
-export function listAssignments(state, user, now) {
+export function listAssignments(state, user, now, pilot) {
   return { assignments: Object.values(state.assignments).filter(assignment =>
     assignment.attempt?.contributorId === user.id || canSeeOffer(state, user, assignment, now))
-    .slice(-100).map(assignment => assignmentView(state, assignment, user, now)) };
+    .slice(-100).map(assignment => assignmentView(state, assignment, user, now, pilot)) };
 }
 
-export function contributorTransition(state, user, id, action, input, now) {
+export function contributorTransition(state, user, id, action, input, now, pilot) {
   const assignment = own(state.assignments, id);
   const mine = assignment?.attempt?.contributorId === user.id;
   missing(assignment && (mine || canSeeOffer(state, user, assignment, now)), 'Assignment');
@@ -327,7 +329,7 @@ export function contributorTransition(state, user, id, action, input, now) {
     conflict(!Object.values(state.assignments).some(entry => entry.id !== id &&
       activeAssignments.includes(entry.state) && (entry.attempt?.contributorId === user.id || entry.installationId === input.installationId)),
     'Finish the active assignment first', 'active_assignment');
-    conflict(installationFor(state, user, assignment, input.installationId, now), 'No matching qualified foreground installation', 'profile_unavailable');
+    conflict(installationFor(state, user, assignment, input.installationId, now, pilot), 'No matching qualified foreground installation', 'profile_unavailable');
     conflict(!Object.values(state.assignments).some(entry => entry.campaignId === assignment.campaignId &&
       entry.taskIndex === assignment.taskIndex && entry.id !== assignment.id && entry.attempt?.contributorId === user.id
       && !['cancelled', 'expired', 'interrupted'].includes(entry.state)), 'This cohort requires distinct contributors');

@@ -1,6 +1,7 @@
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { badInput, decodeBase64, digest, hex256, object, requireCondition, stableJson } from './security.mjs';
 
+export const physicalTarget = 'physical-arm64';
 export const nativeClasses = ['phone_human', 'phone_cooperative'];
 export const workProfilePolicy = 'managed-profile-v1';
 export const sdkVersion = 'cooperative-v1';
@@ -32,6 +33,8 @@ export function pilotConfig(env) {
   const flag = env.AGUS_PRODUCT_PILOT;
   if (!flag || flag === '0') return null;
   const hosted = flag === 'private-preview';
+  const physical = env.AGUS_NATIVE_PHYSICAL_PREVIEW ?? '0';
+  if (!['0', '1'].includes(physical)) throw new Error('AGUS_NATIVE_PHYSICAL_PREVIEW must be 0 or 1');
   if (!hosted && flag !== '1') throw new Error('AGUS_PRODUCT_PILOT has an unsupported value');
   if (!hosted && (env.NODE_ENV === 'production' || !['127.0.0.1', '::1', 'localhost'].includes(env.HOST ?? '127.0.0.1'))) {
     throw new Error('AGUS_PRODUCT_PILOT requires a local non-production listener');
@@ -79,6 +82,7 @@ export function pilotConfig(env) {
   }
   return {
     tier: hosted ? 'private-preview' : 'development',
+    physicalPreview: physical === '1',
     memberIds: hosted ? new Set(members) : null,
     reviewerIds: new Set(reviewerIds),
     manifestSigningKey: key,
@@ -98,6 +102,14 @@ export function reviewedWorkload(pilot, build, publisherId) {
     return workload;
   }
   return null;
+}
+
+export function physicalAssignmentAllowed(pilot, task, build, publisherId) {
+  return pilot?.physicalPreview === true && task.runtimeClass === 'phone_human'
+    && task.kind === 'human_test' && task.abi === 'arm64-v8a' && task.scenario === 'app-launch'
+    && task.testUnits === 0 && task.stopTestUnits === 0 && !task.compensation && !task.trainingEligible
+    && build?.packageName === 'app.agus.preview.fixture'
+    && reviewedWorkload(pilot, build, publisherId)?.component === 'app.agus.preview.fixture.TestActivity';
 }
 
 export function p256PublicKey(encoded) {

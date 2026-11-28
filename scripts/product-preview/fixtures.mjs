@@ -7,7 +7,7 @@ import { verifyNativeReceipt } from '../../packages/developer-client/src/native-
 const directory = resolve(process.argv[2]);
 const action = process.argv[3];
 const journey = process.env.AGUS_PREVIEW_JOURNEY ?? 'full';
-if (!['full', 'safety', 'cooperative', 'partner', 'signer', 'correction'].includes(journey)) throw Error('Unknown Android preview journey');
+if (!['full', 'safety', 'cooperative', 'partner', 'signer', 'correction', 'physical'].includes(journey)) throw Error('Unknown Android preview journey');
 const endpoint = 'http://127.0.0.1:18765/api/v1';
 const testUser = { email: 'reviewer@example.invalid', password: 'DisposablePilotPassword123' };
 
@@ -36,6 +36,7 @@ if (action === 'serve') {
     AGUS_LOCAL_DATA_DIR: data, AGUS_PROVIDER_BOOTSTRAP_TOKEN: 'disposable-local-fixture-only',
     AGUS_PRODUCT_PILOT: '1', AGUS_NATIVE_MANIFEST_PKCS8: (await readFile(resolve(directory, 'manifest.pkcs8'), 'utf8')).trim(),
     AGUS_NATIVE_REVIEWED_BUILDS: JSON.stringify([reviewed]),
+    ...(journey === 'physical' && { AGUS_NATIVE_PHYSICAL_PREVIEW: '1' }),
   } });
   app.server.listen(18765, '127.0.0.1');
   process.once('SIGTERM', () => app.server.close(() => app.store.close()));
@@ -66,7 +67,11 @@ if (action === 'serve') {
     { ...task, kind: 'human_test', runtimeClass: 'phone_human', title: 'Offline authority expiry', stopTestUnits: 2,
       instructions: 'Confirm the watchdog suspends the app when authority expires offline.' },
   ];
-  const tasks = correction ? [{ ...task, kind: 'agent_correction', runtimeClass: 'phone_human', title: 'Correct the sealed relay action',
+  const physicalTasks = [cases[0], cases[2]].map((entry, index) => ({
+    ...entry, abi: 'arm64-v8a', kind: 'human_test', trainingEligible: false, testUnits: 0, stopTestUnits: 0,
+    title: index === 0 ? 'Physical onboarding check' : 'Physical emergency stop',
+  }));
+  const tasks = journey === 'physical' ? physicalTasks : correction ? [{ ...task, kind: 'agent_correction', runtimeClass: 'phone_human', title: 'Correct the sealed relay action',
     instructions: 'Compare the completed describe action with launching the reviewed app.', referenceRunId: correction.runId, trainingEligible: true }]
     : journey === 'safety' ? cases.slice(2) : ['cooperative', 'partner', 'signer'].includes(journey) ? [cases[1]] : cases;
   if (journey === 'partner') {
@@ -76,7 +81,7 @@ if (action === 'serve') {
   }
   const { campaign } = await request('POST', '/campaigns', token, { projectId: project.id, title: 'Onboarding regression',
     objective: 'Verify signed evidence and safe cleanup for authorized Android testing.',
-    deadlineAt: Date.now() + 3_600_000, budgetTestUnits: tasks.length * task.testUnits, tasks });
+    deadlineAt: Date.now() + 3_600_000, budgetTestUnits: tasks.reduce((total, entry) => total + entry.testUnits, 0), tasks });
   await request('POST', '/campaigns/' + campaign.id + '/launch', token, { expectedRevision: 1 });
   await writeFile(resolve(directory, 'seed.private.json'), JSON.stringify({ token, campaignId: campaign.id }), { mode: 0o600 });
 } else if (action === 'review') {
@@ -85,7 +90,8 @@ if (action === 'serve') {
   const { report } = await request('GET', path, token);
   const trustedKey = (await readFile(resolve(directory, 'manifest.public.b64'), 'utf8')).trim();
   for (const assignment of report.assignments) {
-    const successful = journey !== 'signer' && ['human_demonstration', 'automated_test', 'agent_correction'].includes(assignment.task.kind);
+    const successful = journey === 'physical' ? assignment.task.title === 'Physical onboarding check'
+      : journey !== 'signer' && ['human_demonstration', 'automated_test', 'agent_correction'].includes(assignment.task.kind);
     if (assignment.state !== (successful ? 'submitted' : 'interrupted')) {
       throw Error(assignment.task.title + ' is ' + assignment.state);
     }
@@ -98,7 +104,7 @@ if (action === 'serve') {
       }
       await writeFile(resolve(directory, assignment.task.runtimeClass + '-receipt.json'), JSON.stringify(evidence, null, 2) + '\n');
     }
-    if (journey === 'signer') {
+    if (journey === 'signer' || (journey === 'physical' && !successful)) {
       if (assignment.attempt.evidence) throw Error('Wrong signer obtained a report');
       continue;
     }
@@ -109,7 +115,7 @@ if (action === 'serve') {
   }
   await request('POST', '/campaigns/' + campaignId + '/complete', token, { expectedRevision: 1 });
   const updated = (await request('GET', path, token)).report;
-  const expected = { full: 14, safety: 4, cooperative: 5, partner: 5, signer: 0, correction: 5 }[journey];
+  const expected = { full: 14, safety: 4, cooperative: 5, partner: 5, signer: 0, correction: 5, physical: 0 }[journey];
   if (updated.acceptedTestUnits !== expected || (journey === 'full' && updated.cells[0].failed !== 1)
     || (['full', 'cooperative', 'partner'].includes(journey) && updated.cells.find(cell => cell.runtimeClass === 'phone_cooperative')?.passed !== 1)) {
     throw Error('Unexpected campaign report');
@@ -151,7 +157,8 @@ if (action === 'serve') {
     rehearsal.existingExportDeniedAfterWithdrawal = true;
   }
   const evidence = { cells: updated.cells, acceptedTestUnits: updated.acceptedTestUnits,
-    scope: 'AOSP emulator, synthetic identities, nontransferable test units',
+    scope: journey === 'physical' ? 'Attended ARM64 lab, synthetic identities, no compensation'
+      : 'AOSP emulator, synthetic identities, nontransferable test units',
     evidence: updated.assignments.map(assignment => assignment.attempt.evidence),
     rehearsal };
   await writeFile(resolve(directory, 'campaign-evidence.json'), JSON.stringify(evidence, null, 2) + '\n');

@@ -8,7 +8,6 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.os.UserManager;
@@ -93,16 +92,23 @@ public class RuntimeActivity extends Activity {
         message = label("");
         message.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         message.setVisibility(android.view.View.GONE);
-        if (Build.VERSION.SDK_INT != 35 || !"ranchu".equals(Build.HARDWARE)
-            || !Build.FINGERPRINT.startsWith("Android/sdk_phone64_x86_64/")) {
-            label("This build is restricted to the disposable AOSP Android 15 preview image.");
-            return;
-        }
+        String deviceBlocker = RuntimeState.deviceBlocker(this);
         if (!ProfileAdmin.ownsProfile(this)) {
-            label("Local test environment. Use a disposable device and credentials.");
+            if (deviceBlocker != null) {
+                label(deviceBlocker);
+                return;
+            }
+            if (RuntimeState.physical()) {
+                label("Attended ARM64 preview for a reviewed offline test. Android will ask you to create a separate work profile.");
+                label("After setup, open the briefcase-badged Work Runtime from your Work apps.");
+            } else {
+                label("Local test environment. Use a disposable device and credentials.");
+            }
             button("Set up test work profile", this::provision);
             return;
         }
+        if (deviceBlocker != null) label(deviceBlocker);
+        if (RuntimeState.physical()) label("AGUS-managed work profile · Attended ARM64 preview");
         if (RuntimeState.live != null) {
             var work = RuntimeState.live;
             label(work.stopped ? "Cleanup pending" : "Authorized test session");
@@ -163,7 +169,9 @@ public class RuntimeActivity extends Activity {
         } else {
             if (!RuntimeState.prefs(this).contains("installation")) {
                 button("Enroll this phone for human testing", () -> enroll("phone_human"));
-                button("Enroll this phone for cooperative testing", () -> enroll("phone_cooperative"));
+                if (!RuntimeState.physical()) {
+                    button("Enroll this phone for cooperative testing", () -> enroll("phone_cooperative"));
+                }
             } else {
                 label(RuntimeState.prefs(this).getString("runtimeClass", ""));
                 button("Enable stop notification", () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 12));
@@ -207,8 +215,11 @@ public class RuntimeActivity extends Activity {
     }
 
     private void provision() {
-        if (getSystemService(UserManager.class).isManagedProfile()
-            || getSystemService(UserManager.class).getUserProfiles().size() != 1) {
+        String blocker = RuntimeState.deviceBlocker(this);
+        if (blocker != null) { status(blocker); return; }
+        var users = getSystemService(UserManager.class);
+        if (!users.isUserUnlocked()) { status("Unlock Android to set up the test profile."); return; }
+        if (users.isManagedProfile() || users.getUserProfiles().size() != 1) {
             status("An existing profile is present. Setup cannot continue.");
             return;
         }
@@ -224,14 +235,23 @@ public class RuntimeActivity extends Activity {
     private void enroll(String kind) {
         run(() -> {
             ProfileAdmin.requireProfile(this);
+            String blocker = RuntimeState.deviceBlocker(this);
+            if (blocker != null) throw new SecurityException(blocker);
+            if (!ProfileAdmin.sharingRestricted(this) || !ProfileAdmin.installRestricted(this)) {
+                throw new SecurityException("Android work-profile restrictions are unavailable.");
+            }
             JSONObject begin = new JSONObject().put("runtimeClass", kind).put("appVersion", "phone-preview-1")
                 .put("policyVersion", "managed-profile-v1");
+            if (RuntimeState.physical()) begin.put("deviceTarget", PreviewConfig.DEVICE_TARGET);
             JSONObject enrollment = PilotApi.request("POST", "/me/runtime-enrollments", person, begin).getJSONObject("enrollment");
-            if (!PreviewConfig.TIER.equals(enrollment.getJSONObject("binding").optString("tier", "development"))) {
+            JSONObject binding = enrollment.getJSONObject("binding");
+            if (!PreviewConfig.TIER.equals(binding.optString("tier", "development"))
+                || !PreviewConfig.DEVICE_TARGET.equals(binding.optString("deviceTarget", "emulator"))
+                || !kind.equals(binding.optString("runtimeClass"))) {
                 throw new SecurityException("Enrollment belongs to a different preview environment");
             }
             JSONObject body = new JSONObject().put("publicKey", PilotApi.publicKey())
-                .put("proof", PilotApi.sign(enrollment.getJSONObject("binding")));
+                .put("proof", PilotApi.sign(binding));
             JSONObject result = PilotApi.request("POST", "/me/runtime-enrollments/" + enrollment.getString("id") + "/complete", person, body);
             if (!RuntimeState.prefs(this).edit().putString("installation", result.getJSONObject("installation").getString("id"))
                 .putString("credential", result.getString("credential")).putString("runtimeClass", kind)

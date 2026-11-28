@@ -2,15 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { digest, hex256, requireCondition, stableJson, string, token } from './security.mjs';
 import {
   conflict, exact, integer, manifestEnvelope, missing, nativeClasses, own,
-  p256PublicKey, qualifyingPolicy, reviewedWorkload, sdkVersion, verifyNativeProof, workProfilePolicy,
+  p256PublicKey, physicalAssignmentAllowed, physicalTarget, qualifyingPolicy, reviewedWorkload, sdkVersion,
+  verifyNativeProof, workProfilePolicy,
 } from './pilot-policy.mjs';
 
 const minute = 60_000;
 const authorityMs = 45_000;
 const qualificationMs = 7 * 24 * 60 * minute;
 
-export function startNativeEnrollment(state, user, input, now, tier = 'development') {
-  exact(input, ['runtimeClass', 'appVersion', 'policyVersion'], 'enrollment');
+export function startNativeEnrollment(state, user, input, now, pilot) {
+  const { tier } = pilot;
+  exact(input, ['runtimeClass', 'appVersion', 'policyVersion', 'deviceTarget'], 'enrollment');
+  requireCondition(input.deviceTarget === undefined || (input.deviceTarget === physicalTarget
+    && pilot.physicalPreview && input.runtimeClass === 'phone_human'),
+  'This physical runtime target is unavailable', 'physical_preview_unavailable', 403);
   requireCondition(nativeClasses.includes(input.runtimeClass) && input.policyVersion === workProfilePolicy,
     'Unsupported runtime or work-profile policy');
   const pending = Object.values(state.runtimeEnrollments);
@@ -24,17 +29,21 @@ export function startNativeEnrollment(state, user, input, now, tier = 'developme
     v: 1, kind: 'enrollment', id, challenge: token(), runtimeClass: input.runtimeClass,
     appVersion: string(input.appVersion, 'appVersion', 32), policyVersion: workProfilePolicy,
     ...(tier !== 'development' && { tier }),
+    ...(input.deviceTarget && { deviceTarget: input.deviceTarget }),
   };
   state.runtimeEnrollments[id] = { id, ownerId: user.id, binding, expiresAt: now + 5 * minute };
   return { enrollment: { id, binding, expiresAt: state.runtimeEnrollments[id].expiresAt } };
 }
 
-export function completeNativeEnrollment(state, user, id, input, now, tier = 'development') {
+export function completeNativeEnrollment(state, user, id, input, now, pilot) {
+  const { tier } = pilot;
   exact(input, ['publicKey', 'proof'], 'enrollment proof');
   const enrollment = own(state.runtimeEnrollments, id);
   missing(enrollment?.ownerId === user.id, 'Enrollment');
   conflict(enrollment.expiresAt > now, 'Enrollment challenge expired', 'grant_expired');
   conflict((enrollment.binding.tier ?? 'development') === tier, 'Enrollment deployment changed', 'grant_expired');
+  conflict(enrollment.binding.deviceTarget !== physicalTarget || pilot.physicalPreview,
+    'Physical runtime authorization was removed', 'physical_preview_unavailable');
   p256PublicKey(input.publicKey);
   const proof = verifyNativeProof(input.publicKey, input.proof);
   requireCondition(stableJson(proof.value) === stableJson(enrollment.binding), 'Wrong enrollment challenge', 'invalid_proof', 403);
@@ -44,6 +53,7 @@ export function completeNativeEnrollment(state, user, id, input, now, tier = 'de
   const installation = {
     id, ownerId: user.id, runtimeClass: enrollment.binding.runtimeClass, appVersion: enrollment.binding.appVersion,
     policyVersion: workProfilePolicy, publicKey: input.publicKey, tier,
+    ...(enrollment.binding.deviceTarget && { deviceTarget: enrollment.binding.deviceTarget }),
     credentialHash: digest(credential), credentialExpiresAt: now + qualificationMs,
     createdAt: now, sequence: 0, fence: 0, readiness: 'pending', activeLeaseId: null, revokedAt: null,
   };
@@ -60,6 +70,7 @@ export function publicInstallation(installation, now) {
     || !(installation.windowExpiresAt > now) || installation.credentialExpiresAt <= now)) readiness = 'offline';
   return {
     id: installation.id, runtimeClass: installation.runtimeClass, policyVersion: installation.policyVersion,
+    ...(installation.deviceTarget && { deviceTarget: installation.deviceTarget }),
     readiness, policy: installation.policy ?? null, lastSeenAt: installation.lastSeenAt ?? null,
     windowExpiresAt: installation.windowExpiresAt ?? null, activeLeaseId: installation.activeLeaseId,
     credentialExpiresAt: installation.credentialExpiresAt, provenance: 'installation_signed_preview_claim',
@@ -80,7 +91,8 @@ export function nativeHeartbeat(state, installation, proof, now) {
     'Heartbeat is bound to a different installation', 'invalid_proof', 403);
   conflict(integer(value.sequence, 1, Number.MAX_SAFE_INTEGER, 'heartbeat sequence') > installation.sequence,
     'Heartbeat sequence is stale', 'stale_sequence');
-  const ready = qualifyingPolicy(value.policy);
+  const ready = qualifyingPolicy(value.policy)
+    && (installation.deviceTarget !== physicalTarget || value.policy.abi === 'arm64-v8a');
   const seconds = integer(value.windowSeconds, 0, 900, 'authorization window');
   const windowId = string(value.windowId, 'authorization window ID', 80);
   installation.sequence = value.sequence;
@@ -120,6 +132,8 @@ export function revokeNativeInstallation(state, user, id, now) {
 export function issueNativeLease(state, installation, assignment, task, build, pilot, now) {
   const review = reviewedWorkload(pilot, build, assignment.ownerId);
   conflict(review, 'Build lacks publisher authorization and an operator-reviewed digest and signer', 'build_not_reviewed');
+  conflict(installation.deviceTarget !== physicalTarget || physicalAssignmentAllowed(pilot, task, build, assignment.ownerId),
+    'Physical preview requires the reviewed offline ARM64 human test', 'physical_workload_unavailable');
   conflict(publicInstallation(installation, now).readiness === 'ready' &&
     assignment.state === 'reserved' && assignment.installationId === installation.id &&
     assignment.attempt.contributorId === installation.ownerId && assignment.reservationExpiresAt > now,
@@ -142,6 +156,7 @@ export function issueNativeLease(state, installation, assignment, task, build, p
     issuedAt: now, deadline, ttlMs: authorityMs, challenge: token(),
     termsDigest: assignment.termsDigest, evidence: 'structured_only',
     ...(installation.tier && installation.tier !== 'development' && { tier: installation.tier }),
+    ...(installation.deviceTarget && { deviceTarget: installation.deviceTarget }),
   };
   const envelope = manifestEnvelope(pilot, manifest);
   const lease = {

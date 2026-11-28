@@ -3,7 +3,7 @@ import { escrowRoute, isEscrowRoute } from './campaign-escrow.mjs';
 import { qualified } from './qualifications.mjs';
 import { authSession } from './domain.mjs';
 import { digest, readJson, requireCondition } from './security.mjs';
-import { boundJson, conflict, exact, missing, own, pilotMember } from './pilot-policy.mjs';
+import { boundJson, conflict, exact, missing, own, physicalTarget, pilotMember } from './pilot-policy.mjs';
 import {
   authenticateNativeLease, authenticateRuntime, completeNativeEnrollment, issueNativeLease,
   nativeBuildForLease, nativeHeartbeat, publicInstallation, receiveNativeCleanup, receiveNativeReport, receiveNativeStop,
@@ -13,8 +13,8 @@ import {
 function nativePersonRoute(state, user, route, method, input, now, pilot) {
   const [, resource, id, action] = route;
   if (resource === 'runtime-enrollments') {
-    if (method === 'POST' && !id) return startNativeEnrollment(state, user, input, now, pilot.tier);
-    if (method === 'POST' && action === 'complete') return completeNativeEnrollment(state, user, id, input, now, pilot.tier);
+    if (method === 'POST' && !id) return startNativeEnrollment(state, user, input, now, pilot);
+    if (method === 'POST' && action === 'complete') return completeNativeEnrollment(state, user, id, input, now, pilot);
   }
   if (resource === 'runtime-installations') {
     if (method === 'GET' && !id) {
@@ -26,11 +26,16 @@ function nativePersonRoute(state, user, route, method, input, now, pilot) {
   missing(false, 'Route');
 }
 
+function runtimeEnabled(pilot, installation) {
+  return pilotMember(pilot, installation.ownerId) && (installation.tier ?? 'development') === pilot.tier
+    && (installation.deviceTarget !== physicalTarget || pilot.physicalPreview);
+}
+
 function transport(state, pilot, credential, route, method, input, now) {
   const [, resource, id, operation] = route;
   if (resource === 'installations' && method === 'POST' && id) {
     const installation = authenticateRuntime(state, id, credential, now);
-    missing(pilotMember(pilot, installation.ownerId) && (installation.tier ?? 'development') === pilot.tier, 'Installation');
+    missing(runtimeEnabled(pilot, installation), 'Installation');
     if (operation === 'heartbeat') return nativeHeartbeat(state, installation, input, now);
     if (operation === 'claim') {
       exact(input, ['assignmentId'], 'claim');
@@ -48,8 +53,7 @@ function transport(state, pilot, credential, route, method, input, now) {
   if (resource === 'leases' && id) {
     const lease = authenticateNativeLease(state, id, credential, now);
     const installation = state.runtimes[lease.installationId];
-    const enabled = pilotMember(pilot, installation.ownerId) && (installation.tier ?? 'development') === pilot.tier;
-    if (!enabled) {
+    if (!runtimeEnabled(pilot, installation)) {
       missing(!operation || ['stop', 'cleanup'].includes(operation), 'Lease');
       stopNativeLease(state, id, 'preview_authorization_removed', now);
     }

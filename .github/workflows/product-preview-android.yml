@@ -9,7 +9,7 @@ on:
         options: [full, safety, cooperative, partner, signer, correction]
         default: full
   push:
-    branches: [feature/phase-2-3-product]
+    branches: [feature/phase-2-3-product, feature/physical-seeker-runtime]
     paths:
       - 'apps/android/native-preview/**'
       - 'apps/android/branding/**'
@@ -36,23 +36,23 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: Install the Android preview SDK
+        run: bash scripts/android/companion-review-sdk.sh platform-tools emulator 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-35;default;x86_64'
       - name: Build and exercise signed preview on Android
         shell: bash
         env:
-          AGUS_PREVIEW_JOURNEY: ${{ inputs.journey || 'correction' }}
+          AGUS_PREVIEW_JOURNEY: ${{ inputs.journey || (github.ref_name == 'feature/physical-seeker-runtime' && 'full') || 'correction' }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/agus-product-preview"
           mkdir -p "$out"
           sudo chown "$USER" /dev/kvm
-          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f -print -quit)"
-          "$sdkmanager" "platform-tools" "emulator" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;default;x86_64"
           npm ci --prefix services/control-plane --no-audit --no-fund
           bash apps/android/native-preview/build.sh "$out"
           git rev-parse HEAD > "$out/revision.txt"
           export ANDROID_AVD_HOME="$out/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          printf 'no\n' | "$(dirname "$sdkmanager")/avdmanager" create avd -n agus_preview -k 'system-images;android-35;default;x86_64'
+          printf 'no\n' | "$(dirname "$AGUS_SDKMANAGER")/avdmanager" create avd -n agus_preview -k 'system-images;android-35;default;x86_64'
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           "$ANDROID_HOME/emulator/emulator" -avd agus_preview -port 5554 -no-window -no-audio \
             -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 > "$out/emulator.log" 2>&1 &
@@ -61,6 +61,7 @@ jobs:
           trap 'kill "$backend" || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true' EXIT
           curl -sf --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:18765/health
           timeout 240 bash -c 'adb -s emulator-5554 wait-for-device; until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          timeout 90 bash -c 'until adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; do sleep 2; done'
           if [[ "$AGUS_PREVIEW_JOURNEY" == correction ]]; then
             npm ci --no-audit --no-fund
             mkdir -p "$out/dedicated-build"

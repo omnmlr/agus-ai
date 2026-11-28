@@ -15,7 +15,15 @@ const here = process.argv[3];
 const tier = process.env.AGUS_NATIVE_BUILD_TIER ?? 'development';
 if (!['development', 'private-preview'].includes(tier)) throw new Error('Unsupported runtime distribution');
 const hosted = tier === 'private-preview';
-const packages = [...new Set((process.env.AGUS_NATIVE_APPROVED_PACKAGES ?? 'app.agus.preview.fixture,org.example.agus.checklist').split(','))];
+const target = process.env.AGUS_NATIVE_DEVICE_TARGET ?? 'emulator';
+if (!['emulator', 'physical-arm64'].includes(target)) throw new Error('Unsupported Android device target');
+const physical = target === 'physical-arm64';
+const fixture = 'app.agus.preview.fixture';
+const packages = [...new Set((process.env.AGUS_NATIVE_APPROVED_PACKAGES ??
+  (physical ? fixture : fixture + ',org.example.agus.checklist')).split(','))];
+if (physical && (packages.length !== 1 || packages[0] !== fixture)) {
+  throw new Error('Physical preview admits only the bundled offline fixture');
+}
 if (packages.length > 16 || packages.some(pkg => pkg.length > 120 || !/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){2,}$/.test(pkg))) {
   throw new Error('Supply reviewed Android package IDs only');
 }
@@ -40,15 +48,19 @@ for (const [name, pkg] of [['runtime', 'app.agus.runtime.preview'], ['fixture', 
   writeFileSync(path + '/' + name + '-PreviewConfig.java', 'package ' + pkg
     + '; final class PreviewConfig { static final String MANIFEST_KEY = "' + text + '"; '
     + 'static final String TIER = ' + JSON.stringify(tier) + '; '
-    + 'static final String ORIGIN = ' + JSON.stringify(hosted ? 'https://agusai.grindcity.app/api/v1' : 'http://10.0.2.2:18765/api/v1') + '; '
+    + 'static final String DEVICE_TARGET = ' + JSON.stringify(target) + '; '
+    + 'static final String ORIGIN = ' + JSON.stringify(hosted ? 'https://agusai.grindcity.app/api/v1'
+      : (physical ? 'http://127.0.0.1:18765/api/v1' : 'http://10.0.2.2:18765/api/v1')) + '; '
     + 'static final java.util.Set<String> REVIEWED_PACKAGES = java.util.Set.of(' + packages.map(JSON.stringify).join(', ') + '); }\n');
 }
 JS
 if [[ ${AGUS_NATIVE_BUILD_TIER:-development} == development ]]; then
   keytool -genkeypair -keystore "$out/preview.keystore" -alias preview -storepass disposable -keypass disposable \
     -dname CN=AGUS-Preview-Only -keyalg RSA -keysize 2048 -validity 30 -noprompt
-  keytool -genkeypair -keystore "$out/partner.keystore" -alias partner -storepass disposable -keypass disposable \
-    -dname CN=Independent-Checklist-Preview -keyalg RSA -keysize 2048 -validity 30 -noprompt
+  if [[ ${AGUS_NATIVE_DEVICE_TARGET:-emulator} == emulator ]]; then
+    keytool -genkeypair -keystore "$out/partner.keystore" -alias partner -storepass disposable -keypass disposable \
+      -dname CN=Independent-Checklist-Preview -keyalg RSA -keysize 2048 -validity 30 -noprompt
+  fi
 else
   : "${AGUS_NATIVE_KEYSTORE_FILE:?Set the authorized runtime release keystore}"
   : "${AGUS_NATIVE_KEYSTORE_PASSWORD:?Set the runtime keystore password}"
@@ -86,11 +98,14 @@ build() {
 "$tools/aapt2" compile --dir "$here/../branding/res" -o "$out/brand-resources.zip"
 build runtime "$out/resources.zip" "$out/brand-resources.zip"
 "$tools/apksigner" verify --print-certs "$out/runtime.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' > "$out/runtime-signer.txt"
-if [[ ${AGUS_NATIVE_BUILD_TIER:-development} == private-preview ]]; then exit 0; fi
+if [[ ${AGUS_NATIVE_BUILD_TIER:-development} == private-preview &&
+      ${AGUS_NATIVE_DEVICE_TARGET:-emulator} == emulator ]]; then exit 0; fi
 build fixture
-build partner
 "$tools/apksigner" verify --print-certs "$out/fixture.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' > "$out/fixture-signer.txt"
 test "$(wc -c < "$out/fixture-signer.txt")" -eq 65
+cmp "$out/runtime-signer.txt" "$out/fixture-signer.txt"
+if [[ ${AGUS_NATIVE_DEVICE_TARGET:-emulator} == physical-arm64 ]]; then exit 0; fi
+build partner
 "$tools/apksigner" verify --print-certs "$out/partner.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' > "$out/partner-signer.txt"
 test "$(wc -c < "$out/partner-signer.txt")" -eq 65
 test "$(cat "$out/partner-signer.txt")" != "$(cat "$out/fixture-signer.txt")"

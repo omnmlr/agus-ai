@@ -1,6 +1,7 @@
 package app.agus.runtime.preview;
 
 import android.app.KeyguardManager;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.admin.DevicePolicyManager;
 import android.content.Context;
@@ -14,6 +15,7 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.os.UserManager;
 import android.util.Log;
 import app.agus.cooperative.Workload;
 import java.io.File;
@@ -30,14 +32,46 @@ final class RuntimeState {
 
     static SharedPreferences prefs(Context context) { return context.getSharedPreferences(KEY, Context.MODE_PRIVATE); }
 
+    static boolean physical() { return "physical-arm64".equals(PreviewConfig.DEVICE_TARGET); }
+
+    private static String primaryAbi() {
+        return Build.SUPPORTED_ABIS.length == 0 ? "other" : Build.SUPPORTED_ABIS[0];
+    }
+
+    static String deviceBlocker(Context context) {
+        if (physical()) {
+            if (Build.VERSION.SDK_INT < 35 || !"arm64-v8a".equals(primaryAbi())) {
+                return "The physical preview requires Android 15 or later with ARM64 support.";
+            }
+        } else if (Build.VERSION.SDK_INT != 35 || !"ranchu".equals(Build.HARDWARE)
+            || !Build.FINGERPRINT.startsWith("Android/sdk_phone64_x86_64/")) {
+            return "This build requires the disposable AOSP Android 15 preview image.";
+        }
+        if (!context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS)
+            || context.getSystemService(DevicePolicyManager.class) == null
+            || context.getSystemService(UserManager.class) == null) {
+            return "Android managed work profiles are unavailable on this device.";
+        }
+        return null;
+    }
+
+    static boolean stopNotificationAvailable(Context context) {
+        var manager = context.getSystemService(NotificationManager.class);
+        var channel = manager.getNotificationChannel("testing");
+        return manager.areNotificationsEnabled()
+            && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
+    }
+
     static JSONObject policy(Context context, boolean foreground) throws Exception {
         var power = context.getSystemService(PowerManager.class);
         var battery = context.getSystemService(BatteryManager.class);
         var keyguard = context.getSystemService(KeyguardManager.class);
-        String abi = Build.SUPPORTED_ABIS[0];
+        String abi = primaryAbi();
         return new JSONObject().put("managed", ProfileAdmin.ownsProfile(context)).put("profileOwner", ProfileAdmin.ownsProfile(context))
             .put("crossProfileCopyBlocked", ProfileAdmin.sharingRestricted(context)).put("installerRestricted", ProfileAdmin.installRestricted(context))
-            .put("unlocked", !keyguard.isDeviceLocked() && power.isInteractive()).put("foreground", foreground)
+            .put("unlocked", context.getSystemService(UserManager.class).isUserUnlocked()
+                && !keyguard.isDeviceLocked() && power.isInteractive())
+            .put("foreground", foreground && deviceBlocker(context) == null && stopNotificationAvailable(context))
             .put("apiLevel", Build.VERSION.SDK_INT).put("charging", battery.isCharging())
             .put("batteryPercent", Math.max(0, battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)))
             .put("availableStorageMiB", context.getFilesDir().getUsableSpace() / (1024 * 1024))
@@ -48,7 +82,8 @@ final class RuntimeState {
     static boolean locallySafe(Context context) {
         try {
             JSONObject snapshot = policy(context, true);
-            return snapshot.optBoolean("managed") && snapshot.optBoolean("crossProfileCopyBlocked")
+            return snapshot.optBoolean("foreground") && snapshot.optBoolean("managed")
+                && snapshot.optBoolean("crossProfileCopyBlocked")
                 && snapshot.optBoolean("unlocked") && snapshot.optInt("batteryPercent") >= 25
                 && snapshot.optLong("availableStorageMiB") >= 200 && snapshot.optInt("thermalStatus") <= 2;
         } catch (Exception unavailable) { return false; }
@@ -209,6 +244,9 @@ final class RuntimeState {
             signerSha256 = build.getString("signerSha256");
             if (!PreviewConfig.REVIEWED_PACKAGES.contains(packageName) || !id.equals(value.getString("leaseId")) ||
                 !PreviewConfig.TIER.equals(value.optString("tier", "development")) ||
+                !PreviewConfig.DEVICE_TARGET.equals(value.optString("deviceTarget", "emulator")) ||
+                (physical() && (!"human_test".equals(value.optString("taskKind"))
+                    || !"phone_human".equals(value.optString("runtimeClass")))) ||
                 !prefs(context).getString("installation", "").equals(value.getString("audience")) ||
                 !prefs(context).getString("runtimeClass", "").equals(value.getString("runtimeClass"))) {
                 throw new SecurityException("Workload is bound to a different installation");

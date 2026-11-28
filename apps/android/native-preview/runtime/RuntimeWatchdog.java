@@ -76,6 +76,8 @@ public class RuntimeWatchdog extends Service {
 
     @Override public void onDestroy() {
         timer.removeCallbacksAndMessages(null);
+        var work = RuntimeState.live;
+        if (work != null && !work.stopped) work.stop();
         network.shutdownNow();
         super.onDestroy();
     }
