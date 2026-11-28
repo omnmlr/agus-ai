@@ -13,8 +13,6 @@ import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 final class DevnetWallet {
-    private static final String FAKE_WALLET = "com.solana.mobilewalletadapter.fakewallet";
-
     interface Callback {
         void complete(JSONObject wallet, String error);
     }
@@ -25,10 +23,10 @@ final class DevnetWallet {
         LocalAssociationScenario scenario = new LocalAssociationScenario(60_000);
         try {
             host.startActivity(LocalAssociationIntentCreator.createAssociationIntent(
-                null, scenario.getPort(), scenario.getSession()).setPackage(FAKE_WALLET));
+                null, scenario.getPort(), scenario.getSession()));
         } catch (ActivityNotFoundException missing) {
             scenario.close();
-            callback.complete(null, "Install the official Mobile Wallet Adapter Fake Wallet on a dedicated test device.");
+            callback.complete(null, "Install a Solana wallet that supports Devnet and Mobile Wallet Adapter, then try again.");
             return;
         }
 
@@ -37,7 +35,7 @@ final class DevnetWallet {
             String error = null;
             try {
                 var client = scenario.start().get(30, TimeUnit.SECONDS);
-                var result = client.authorize(null, null, "AGUS AI Companion", "solana:devnet",
+                var result = client.authorize(null, null, "AGUS AI", "solana:devnet",
                     null, null, null, null).get(65, TimeUnit.SECONDS);
                 try {
                     if (result.accounts.length == 0) throw new IllegalStateException("Wallet returned no Devnet account");

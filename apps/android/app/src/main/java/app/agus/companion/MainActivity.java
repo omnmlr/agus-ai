@@ -99,6 +99,7 @@ public final class MainActivity extends Activity {
     long resendAt;
     int activitySection;
     int earningsDays = 7;
+    boolean runnerEarnings;
     private Screen mainTab = Screen.HOME;
     private ProviderScreens screens;
     private LinearLayout content;
@@ -146,6 +147,7 @@ public final class MainActivity extends Activity {
             resendAt = retained.resendAt;
             activitySection = retained.activitySection;
             earningsDays = retained.earningsDays;
+            runnerEarnings = retained.runnerEarnings;
         } else {
             JSONObject saved = authStorage.read("session");
             if (saved != null) {
@@ -627,13 +629,14 @@ public final class MainActivity extends Activity {
         boolean marketplace = requestedScreen == Screen.ACTIVITY;
         boolean inbox = requestedScreen == Screen.INBOX;
         int payoutDays = requestedScreen == Screen.EARNINGS ? earningsDays : requestedScreen == Screen.HOME ? 30 : 0;
+        boolean loadingRunnerEarnings = requestedScreen == Screen.EARNINGS && runnerEarnings;
         int version = mutationVersion;
         if (userInitiated || snapshot == null) {
             status("Refreshing workspace…", false);
         }
         reads.execute(() -> {
             try {
-                ProviderApi.Snapshot next = current.api.load(runId, device, marketplace, payoutDays, inbox);
+                ProviderApi.Snapshot next = current.api.load(runId, device, marketplace, payoutDays, loadingRunnerEarnings, inbox);
                 runOnUiThread(() -> {
                     if (isDestroyed() || session != current) {
                         return;
@@ -647,7 +650,7 @@ public final class MainActivity extends Activity {
                     snapshot = next;
                     if (!Objects.equals(runId, selectedSession()) || !Objects.equals(device, selectedDevice)
                         || requestedScreen != screen && (screen.isMainTab() || screen == Screen.INBOX)
-                        || screen == Screen.EARNINGS && payoutDays != earningsDays) {
+                        || screen == Screen.EARNINGS && (payoutDays != earningsDays || loadingRunnerEarnings != runnerEarnings)) {
                         refresh(false);
                         return;
                     }
@@ -781,6 +784,7 @@ public final class MainActivity extends Activity {
         selectedOfferDeviceId = null;
         selectedRunOverride = null;
         selectedDevice = null;
+        runnerEarnings = false;
         mainTab = Screen.HOME;
         navigate(Screen.WELCOME, null);
         if (revoke && old != null) {
@@ -923,6 +927,13 @@ public final class MainActivity extends Activity {
         }
     }
 
+    void toggleRunnerEarnings() {
+        runnerEarnings = !runnerEarnings;
+        render(false);
+        refresh(false);
+        loadWallet();
+    }
+
     void chooseEarningsPeriod(int days) {
         if (earningsDays == days) return;
         earningsDays = days;
@@ -951,6 +962,9 @@ public final class MainActivity extends Activity {
     }
 
     private String walletRoute() {
+        if (screen == Screen.EARNINGS && runnerEarnings && snapshot != null && !snapshot.deviceScope.isEmpty()) {
+            return ProviderApi.item(ProviderApi.MY_DEVICES, snapshot.deviceScope) + "/payout-wallet";
+        }
         return "/me/payout-wallet";
     }
 
@@ -1106,6 +1120,7 @@ public final class MainActivity extends Activity {
         final long resendAt;
         final int activitySection;
         final int earningsDays;
+        final boolean runnerEarnings;
 
         Retained(MainActivity activity) {
             session = activity.session;
@@ -1125,6 +1140,7 @@ public final class MainActivity extends Activity {
             resendAt = activity.resendAt;
             activitySection = activity.activitySection;
             earningsDays = activity.earningsDays;
+            runnerEarnings = activity.runnerEarnings;
         }
     }
 }

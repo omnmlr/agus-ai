@@ -454,7 +454,13 @@ final class ProviderScreens {
     }
 
     private void activity(LinearLayout content) {
-        heading(content, "Activity", "Review opportunities, sessions and requests.");
+        heading(content, "Activity", "Review your work and eligible assignments.");
+        if (currentPhone() != null) {
+            LinearLayout isolated = ui.card(content);
+            ui.add(isolated, ui.heading("Phone assignments", 20), 0);
+            detail(isolated, "Find eligible assignments and review your results inside isolated mode.", false);
+            button(isolated, "Open isolated mode", 0, true, view -> host.openWorkRuntime());
+        }
         LinearLayout filters = ui.row();
         String[] sections = { "Available", "Running", "History" };
         for (int index = 0; index < sections.length; index++) {
@@ -778,6 +784,11 @@ final class ProviderScreens {
 
     private void earnings(LinearLayout content) {
         heading(content, "Earnings", "Devnet settlement history.");
+        if (firstDevice() != null) {
+            button(content, host.runnerEarnings ? "Show account earnings" : "Show dedicated runner earnings",
+                0, false, view -> host.toggleRunnerEarnings());
+            if (host.runnerEarnings) scopedDevice(content);
+        }
         LinearLayout ranges = ui.row();
         int[] days = { 7, 30, 90 };
         String[] labels = { "7 days", "30 days", "90 days" };
@@ -802,7 +813,7 @@ final class ProviderScreens {
             detail(summary, "Devnet test USDC · no monetary value", false);
             ui.rule(summary, 12);
             detail(summary, "Pending · " + amount(data, total, "pendingAtoms"), false);
-            detail(summary, "Completed work · " + data.optInt("completed"), false);
+            if (data.has("completed")) detail(summary, "Completed work · " + data.optInt("completed"), false);
             detail(summary, "Needs review · " + amount(data, total, "needsReviewAtoms"), false);
             plot(chart, data, 90, true);
         }
@@ -824,7 +835,7 @@ final class ProviderScreens {
                 button(card, "Open Devnet Explorer", 0, false, view -> host.openDevnetExplorer(signature));
             }
         });
-        JSONObject campaign = host.snapshot == null ? null : host.snapshot.campaignEarnings;
+        JSONObject campaign = host.snapshot == null || host.runnerEarnings ? null : host.snapshot.campaignEarnings;
         if (campaign != null) {
             LinearLayout card = ui.card(content);
             ui.add(card, ui.heading("Phone campaign earnings", 18), 0);
@@ -844,7 +855,11 @@ final class ProviderScreens {
     }
 
     private JSONObject earningsData() {
-        return host.snapshot == null ? null : host.snapshot.earnings;
+        if (host.snapshot == null) return null;
+        JSONObject data = host.snapshot.earnings;
+        int days = host.screen == MainActivity.Screen.HOME ? 30 : host.earningsDays;
+        String scope = host.screen == MainActivity.Screen.EARNINGS && host.runnerEarnings ? "runner" : "account";
+        return data != null && data.optInt("days") == days && scope.equals(data.optString("scope")) ? data : null;
     }
 
     private void plot(LinearLayout chart, JSONObject data, int days, boolean interactive) {
@@ -884,14 +899,6 @@ final class ProviderScreens {
         ui.weighted(controls, ui.button("Previous point", false, view -> graph.select(selected[0] - 1)), 6);
         ui.weighted(controls, ui.button("Next point", false, view -> graph.select(selected[0] + 1)), 0);
         ui.add(chart, controls, 8);
-    }
-
-    private static String endDate(JSONObject data, String key) {
-        try {
-            return LocalDate.parse(string(data, key)).minusDays(1).toString();
-        } catch (DateTimeParseException invalid) {
-            return "latest";
-        }
     }
 
     private static BigInteger atoms(JSONObject object, String key) {
@@ -994,10 +1001,8 @@ final class ProviderScreens {
             detail(card, "Loading the account’s payout wallet scope.", false);
             return;
         }
-        if (host.snapshot.deviceScope.isEmpty()) {
-            detail(card, "This verifies an account-level disposable wallet. Campaign payments are unavailable.", false);
-        }
-        detail(card, "The official Fake Wallet signs an exact ownership challenge for a disposable Devnet account.", false);
+        detail(card, "Connect a Solana wallet that supports Devnet. You approve a message to verify ownership.", false);
+        detail(card, "Devnet test USDC has no monetary value.", false);
         if (host.hasCurrentWallet()) {
             detail(card, host.walletAddress, true);
             detail(card, "Verified " + host.walletVerifiedAt, false);

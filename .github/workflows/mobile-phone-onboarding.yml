@@ -68,13 +68,34 @@ jobs:
           timeout 250 bash -c 'adb -s emulator-5554 wait-for-device; until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           timeout 90 bash -c 'until adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; do sleep 2; done'
           AGUS_COMPANION_APK="$RUNNER_TEMP/agus-mobile/agus-mobile-review.apk" python3 scripts/android/mobile-onboarding.py "$out"
+
+          lab="$RUNNER_TEMP/mobile-work-fixture"
+          mkdir -m 700 "$lab"
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "$lab/manifest.pem"
+          openssl pkey -in "$lab/manifest.pem" -pubout -outform DER | openssl base64 -A > "$lab/operator-public.b64"
+          openssl pkcs8 -topk8 -nocrypt -in "$lab/manifest.pem" -outform DER | openssl base64 -A > "$lab/manifest.pkcs8"
+          chmod 600 "$lab/manifest.pkcs8"
+          export AGUS_NATIVE_MANIFEST_PUBLIC_FILE="$lab/operator-public.b64"
+          (cd apps/android && ./gradlew --no-daemon -PagusWorkProfileTest=1 assembleDebug)
+          AGUS_NATIVE_KEYSTORE_FILE="$HOME/.android/debug.keystore" AGUS_NATIVE_KEYSTORE_PASSWORD=android             AGUS_NATIVE_KEY_ALIAS=androiddebugkey AGUS_NATIVE_KEY_PASSWORD=android             AGUS_NATIVE_DEVICE_TARGET=physical-arm64 AGUS_NATIVE_BUILD_TIER=private-preview AGUS_NATIVE_CONTROLLER=companion             bash apps/android/native-preview/build.sh "$lab"
+          export AGUS_PREVIEW_JOURNEY=cooperative
+          node scripts/product-preview/fixtures.mjs "$lab" serve > "$out/work-api.log" 2>&1 &
+          work_pid=$!
+          trap 'kill "$emulator_pid" "$api_pid" "$work_pid" 2>/dev/null || true' EXIT
+          curl -sf --retry 8 --retry-delay 1 --retry-connrefused http://127.0.0.1:18765/health
+          node scripts/product-preview/fixtures.mjs "$lab" seed
+          AGUS_COMPANION_APK="$GITHUB_WORKSPACE/apps/android/app/build/outputs/apk/debug/app-debug.apk"             python3 scripts/android/mobile-isolated-assignment.py "$out"
+          node scripts/product-preview/fixtures.mjs "$lab" review
+          cp "$lab/campaign-evidence.json" "$lab/phone_cooperative-receipt.json" "$out/"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: agus-mobile-acceptance
           path: |
             ${{ runner.temp }}/mobile-acceptance/*.png
-            ${{ runner.temp }}/mobile-acceptance/mobile-checks.json
+            ${{ runner.temp }}/mobile-acceptance/*checks.json
+            ${{ runner.temp }}/mobile-acceptance/campaign-evidence.json
+            ${{ runner.temp }}/mobile-acceptance/phone_cooperative-receipt.json
             ${{ runner.temp }}/mobile-acceptance/emulator.log
           if-no-files-found: ignore
           retention-days: 14

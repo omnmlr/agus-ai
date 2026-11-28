@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -50,6 +50,18 @@ try {
   const { project } = await json('/api/v1/projects', { method: 'POST', token, body: { name: 'Smoke fixture' } }, 201);
   const { token: secondToken } = await json('/api/v1/auth/login', { method: 'POST', body: { email, password } });
   assert.equal((await json('/api/v1/projects', { token: secondToken })).projects[0].id, project.id);
+  const mobileKey = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const publicKey = mobileKey.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  const enroll = await json('/api/v1/me/phone-enrollments', { method: 'POST', token, body: { publicKey } });
+  const enrolledBytes = Buffer.from(JSON.stringify(enroll.binding));
+  const { phone } = await json('/api/v1/me/phone-enrollments/' + enroll.id + '/complete', {
+    method: 'POST', token, body: { specifications: { model: 'Postgres mobile smoke', architecture: 'arm64-v8a', apiLevel: 35 },
+      proof: { payload: enrolledBytes.toString('base64'), signature: sign('sha256', enrolledBytes, mobileKey.privateKey).toString('base64') } },
+  });
+  assert.equal((await json('/api/v1/me/phones', { token: secondToken })).phones[0].id, phone.id);
+  const { earnings } = await json('/api/v1/me/account-earnings?days=7', { token });
+  assert.equal(earnings.buckets.length, 7);
+  assert.equal(earnings.buckets.at(-1).settledAtoms, '0');
   const apkBytes = Buffer.concat([Buffer.from('504b0304', 'hex'), Buffer.alloc(80_000)]);
   const { build } = await json('/api/v1/builds', {
     method: 'POST', token,
@@ -57,7 +69,7 @@ try {
       sha256: createHash('sha256').update(apkBytes).digest('hex'), apkBase64: apkBytes.toString('base64') },
   }, 201);
   assert.equal(build.projectId, project.id);
-  console.log('Function bundle passed same-origin dashboard, PostgreSQL TLS, auth, project and 80 KB uploaded fixture smoke.');
+  console.log('Function bundle passed PostgreSQL TLS, account phone registration, zero earnings, authenticated project and 80 KB fixture upload.');
   process.exit(0);
 } catch (error) {
   console.error(error.message);

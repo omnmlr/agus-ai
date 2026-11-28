@@ -13,7 +13,6 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <queries>
-        <package android:name="com.solana.mobilewalletadapter.fakewallet" />
         <package android:name="app.agus.preview.fixture" />
     </queries>
 

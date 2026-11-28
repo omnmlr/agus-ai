@@ -41,9 +41,8 @@ final class PilotApi {
                     output.write(input.toString().getBytes(StandardCharsets.UTF_8));
                 }
             }
-            if (connection.getResponseCode() != 200 && connection.getResponseCode() != 201) {
-                throw new IOException("Pilot service returned HTTP " + connection.getResponseCode());
-            }
+            int status = connection.getResponseCode();
+            if (status != 200 && status != 201) throw serviceError(connection, status);
             try (var bytes = connection.getInputStream(); var output = new ByteArrayOutputStream()) {
                 byte[] chunk = new byte[8192];
                 for (int size; (size = bytes.read(chunk)) != -1;) {
@@ -53,6 +52,23 @@ final class PilotApi {
                 return output.toByteArray();
             }
         } finally { connection.disconnect(); }
+    }
+
+    private static IOException serviceError(HttpURLConnection connection, int status) {
+        String code = "";
+        try (var body = connection.getErrorStream()) {
+            if (body != null) {
+                var error = new JSONObject(new String(body.readNBytes(4096), StandardCharsets.UTF_8)).optJSONObject("error");
+                if (error != null) code = error.optString("code");
+            }
+        } catch (Exception ignored) { /* Show a generic connection error below. */ }
+        String message = switch (code) {
+            case "pilot_unavailable", "physical_preview_unavailable" -> "Reviewed phone work has not been activated on this server.";
+            case "pilot_access_required" -> "This account has not been invited to reviewed phone work.";
+            case "assignment_unavailable", "profile_unavailable" -> "This assignment is unavailable. Check your eligibility and try again.";
+            default -> status == 401 ? "Sign in again to continue." : "AGUS could not complete the request (HTTP " + status + ").";
+        };
+        return new IOException(message);
     }
 
     private static synchronized KeyStore keys() throws Exception {

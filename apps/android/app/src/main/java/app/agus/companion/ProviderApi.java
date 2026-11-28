@@ -2,6 +2,9 @@ package app.agus.companion;
 
 import android.net.Uri;
 import java.io.IOException;
+import java.math.BigInteger;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Objects;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -18,7 +21,7 @@ final class ProviderApi {
         this.client = client;
     }
 
-    Snapshot load(String sessionId, String deviceId, boolean marketplace, int payoutDays, boolean inbox) throws IOException, JSONException {
+    Snapshot load(String sessionId, String deviceId, boolean marketplace, int payoutDays, boolean runnerEarnings, boolean inbox) throws IOException, JSONException {
         JSONObject user = client.get("/auth/me").getJSONObject("user");
         JSONArray phones = optionalArray("/me/phones", "phones");
         JSONArray devices = optionalArray(MY_DEVICES, "devices");
@@ -37,12 +40,26 @@ final class ProviderApi {
         }
         if (payoutDays > 0) {
             try {
-                earnings = client.get("/me/account-earnings?days=" + payoutDays).getJSONObject("earnings");
+                if (runnerEarnings && !scope.isEmpty()) {
+                    LocalDate end = LocalDate.now(ZoneOffset.UTC).plusDays(1);
+                    String path = "/me/earnings?deviceId=" + Uri.encode(scope) + "&from=" + end.minusDays(payoutDays)
+                        + "&to=" + end + "&bucket=day";
+                    earnings = client.get(path).getJSONObject("earnings").put("scope", "runner").put("days", payoutDays);
+                    JSONArray buckets = earnings.getJSONArray("buckets");
+                    BigInteger running = BigInteger.ZERO;
+                    for (int index = 0; index < buckets.length(); index++) {
+                        JSONObject bucket = buckets.getJSONObject(index);
+                        running = running.add(new BigInteger(bucket.getString("settledAtoms")));
+                        bucket.put("settledAtoms", running.toString());
+                    }
+                } else {
+                    earnings = client.get("/me/account-earnings?days=" + payoutDays).getJSONObject("earnings");
+                }
             } catch (ApiClient.ApiError unavailable) {
                 if (unavailable.status != 404 && unavailable.status != 503) throw unavailable;
             }
         }
-        if (payoutDays > 0) {
+        if (payoutDays > 0 && !runnerEarnings) {
             try {
                 campaignEarnings = client.get("/me/campaign-earnings").getJSONObject("earnings");
             } catch (ApiClient.ApiError unavailable) {

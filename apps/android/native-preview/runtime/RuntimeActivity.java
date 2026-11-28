@@ -153,14 +153,14 @@ public class RuntimeActivity extends Activity {
                     status("Stopped locally. Complete Android cleanup.");
                     run(() -> { work.notifyOwnerStop(); return null; });
                 });
-                button("Allow Android installation source", this::openInstallerSource);
-                button("Stage reviewed APK", () -> run(() -> {
+                button(integrated() ? "Allow this test to install" : "Allow Android installation source", this::openInstallerSource);
+                button(integrated() ? "Prepare reviewed app" : "Stage reviewed APK", () -> run(() -> {
                     RuntimeState.install(this, work); return "Queued for Android approval";
                 }));
-                button("Launch reviewed fixture", () -> launchFixture(work));
+                button(integrated() ? "Start app check" : "Launch reviewed fixture", () -> launchFixture(work));
             }
             button("Review Android confirmation", this::confirmPackageOperation);
-            button("Remove fixture", () -> {
+            button(integrated() ? "Remove test app" : "Remove fixture", () -> {
                 work.stop();
                 RuntimeState.requestRemoval(this, work);
                 render();
@@ -339,7 +339,7 @@ public class RuntimeActivity extends Activity {
         run(() -> {
             RuntimeState.heartbeat(this, windowId, windowEnd);
             mark("PROFILE_WINDOW_OPEN");
-            return "Foreground participation window opened for up to ten minutes.";
+            return integrated() ? "You’re available for up to ten minutes. Check for eligible assignments." : "Foreground participation window opened for up to ten minutes.";
         });
     }
 
