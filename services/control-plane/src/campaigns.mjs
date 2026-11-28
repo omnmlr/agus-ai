@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { offerPublicDemonstration } from './public-demonstration.mjs';
 import { mayDispute, paymentTerms, pinnedPayout, publicObligation, recordObligation, sumCampaignFunds } from './campaign-compensation.mjs';
 import { evidenceExpiresAt, purgeExpiredCampaignEvidence } from './campaign-retention.mjs';
 import { createRun, getOwned, notice, publicRun, requestStop, terminal } from './domain.mjs';
 import { refreshLifecycles } from './person-routes.mjs';
 import { array, digest, requireCondition, stableJson, string } from './security.mjs';
 import {
-  conflict, exact, integer, missing, nativeClasses, own, physicalAssignmentAllowed, physicalTarget,
+  conflict, exact, hostedAssignmentAllowed, integer, missing, nativeClasses, own, physicalAssignmentAllowed, physicalTarget,
   reviewedPhysicalWorkload, reviewedWorkload,
 } from './pilot-policy.mjs';
 import { expireNativeLease, publicInstallation, stopNativeLease } from './native-runtime.mjs';
@@ -92,7 +93,8 @@ function revision(state, user, input, config, now) {
   const budget = integer(input.budgetTestUnits ?? 0, 0, 24_000_000, 'campaign budget');
   requireCondition(tasks.reduce((sum, task) => sum + task.count * task.testUnits, 0) <= budget,
     'Coverage terms exceed the test-unit budget');
-  const visibility = input.visibility ?? 'qualified_preview';
+  const visibility = input.visibility ?? (config.pilot?.publicAccess ? 'invited' : 'qualified_preview');
+  requireCondition(!config.pilot?.publicAccess || visibility === 'invited', 'Publisher campaigns require explicit invitations in the public release');
   requireCondition(['qualified_preview', 'invited'].includes(visibility), 'Unknown visibility');
   const contributorIds = array(input.contributorIds ?? [], 'contributor IDs', 30);
   requireCondition(new Set(contributorIds).size === contributorIds.length
@@ -273,18 +275,22 @@ export function changeCampaign(state, user, id, action, input, config, now) {
 function installationFor(state, user, assignment, id, now, pilot) {
   const installation = own(state.runtimes, id);
   const task = assignmentTask(state, assignment);
+  const campaign = own(state.campaigns, assignment.campaignId);
   return installation?.ownerId === user.id && installation.runtimeClass === task.runtimeClass
-    && (installation.deviceTarget !== physicalTarget
-      || physicalAssignmentAllowed(pilot, task, own(state.builds, task.buildId), assignment.ownerId,
-        own(state.campaigns, assignment.campaignId), assignment))
+    && (!pilot || hostedAssignmentAllowed(pilot, campaign, assignment, installation))
+    && (campaign.publicDemonstration || installation.deviceTarget !== physicalTarget
+      || physicalAssignmentAllowed(pilot, task, own(state.builds, task.buildId), assignment.ownerId, campaign, assignment))
     && publicInstallation(installation, now).readiness === 'ready' && installation.policy.apiLevel >= task.minimumApi
     && (!task.abi || installation.policy.abi === task.abi)
     && (task.maximumNetworkLatencyMs === null || (Number.isSafeInteger(installation.policy.networkLatencyMs)
       && installation.policy.networkLatencyMs <= task.maximumNetworkLatencyMs)) ? installation : null;
 }
 
-function canSeeOffer(state, user, assignment, now) {
-  const publication = current(state.campaigns[assignment.campaignId]);
+function canSeeOffer(state, user, assignment, now, pilot) {
+  const campaign = state.campaigns[assignment.campaignId];
+  const publication = current(campaign);
+  if (campaign.publicDemonstration ? pilot?.demonstration?.campaignId !== campaign.id || assignment.demonstrationUserId !== user.id
+    : pilot?.publicAccess && publication.visibility !== 'invited') return false;
   return (publication.visibility !== 'invited' || publication.contributorIds.includes(user.id))
     && assignment.state === 'open' && assignment.ownerId !== user.id && !assignment.declines.includes(user.id)
     && assignment.deadlineAt > now && state.campaigns[assignment.campaignId].state === 'active'
@@ -302,12 +308,12 @@ function assignmentView(state, assignment, user, now, pilot) {
   return {
     id: assignment.id, campaignId: assignment.campaignId, campaignRevision: assignment.campaignRevision,
     task: owned ? task : { ...task, referenceRunId: undefined },
-    ...(task.referenceRunId && (mine || canSeeOffer(state, user, assignment, now)) && {
+    ...(task.referenceRunId && (mine || canSeeOffer(state, user, assignment, now, pilot)) && {
       referenceActions: (state.actions[task.referenceRunId] ?? []).map(action => ({ type: action.type, status: action.state })),
     }),
     slot: assignment.slot, state: assignment.state, terms: assignment.terms, termsDigest: assignment.termsDigest,
     expiresAt: assignment.reservationExpiresAt ?? assignment.deadlineAt, deadlineAt: assignment.deadlineAt,
-    ...(canSeeOffer(state, user, assignment, now) && { eligibleInstallationIds: Object.keys(state.runtimes)
+    ...(canSeeOffer(state, user, assignment, now, pilot) && { eligibleInstallationIds: Object.keys(state.runtimes)
       .filter(id => installationFor(state, user, assignment, id, now, pilot)) }),
     ...(attempt && { attempt: { id: attempt.id, startedAt: attempt.startedAt,
       submissions: retain ? attempt.submissions : [], review: retain ? attempt.review : null,
@@ -323,22 +329,23 @@ function assignmentView(state, assignment, user, now, pilot) {
 }
 
 export function listAssignments(state, user, now, pilot) {
+  if (pilot.publicAccess) offerPublicDemonstration(state, user, now, pilot);
   return { assignments: Object.values(state.assignments).filter(assignment =>
-    assignment.attempt?.contributorId === user.id || canSeeOffer(state, user, assignment, now))
+    assignment.attempt?.contributorId === user.id || canSeeOffer(state, user, assignment, now, pilot))
     .slice(-100).map(assignment => assignmentView(state, assignment, user, now, pilot)) };
 }
 
 export function contributorTransition(state, user, id, action, input, now, pilot) {
   const assignment = own(state.assignments, id);
   const mine = assignment?.attempt?.contributorId === user.id;
-  missing(assignment && (mine || canSeeOffer(state, user, assignment, now)), 'Assignment');
+  missing(assignment && (mine || canSeeOffer(state, user, assignment, now, pilot)), 'Assignment');
   if (action === 'accept') {
     exact(input, ['termsDigest', 'installationId', 'consent'], 'assignment acceptance');
     conflict(input.termsDigest === assignment.termsDigest && input.consent === true, 'Review the current testing terms', 'scope_changed');
     if (mine && assignment.state === 'reserved' && assignment.installationId === input.installationId) {
       return { assignment: assignmentView(state, assignment, user, now) };
     }
-    conflict(assignment.state === 'open' && canSeeOffer(state, user, assignment, now), 'Assignment is unavailable', 'assignment_unavailable');
+    conflict(assignment.state === 'open' && canSeeOffer(state, user, assignment, now, pilot), 'Assignment is unavailable', 'assignment_unavailable');
     conflict(!Object.values(state.assignments).some(entry => entry.id !== id &&
       activeAssignments.includes(entry.state) && (entry.attempt?.contributorId === user.id || entry.installationId === input.installationId)),
     'Finish the active assignment first', 'active_assignment');
@@ -408,6 +415,14 @@ export function sendSubmission(state, user, id, input, now) {
   const evidence = structuredSubmission(state, assignmentTask(state, assignment), input);
   submissions.push({ version: submissions.length + 1, at: now, sha256: digest(stableJson(evidence)), evidence });
   assignment.state = 'submitted';
+  if (campaign.publicDemonstration && assignment.demonstrationUserId === user.id) {
+    const lease = own(state.nativeLeases, assignment.attempt.leaseId);
+    const passed = lease?.cleanup && lease.report?.evaluation === 'passed';
+    assignment.state = passed ? 'accepted' : 'rejected';
+    assignment.attempt.review = { submissionVersion: 1, at: now, decision: passed ? 'accept' : 'reject',
+      reason: passed ? 'The signed reviewed check passed and cleanup was confirmed.' : 'The signed demonstration check did not pass.' };
+    return { assignment: assignmentView(state, assignment, user, now) };
+  }
   notice(state, assignment.ownerId, 'assignment.submitted', { campaignId: campaign.id, assignmentId: id }, now);
   return { assignment: assignmentView(state, assignment, user, now) };
 }

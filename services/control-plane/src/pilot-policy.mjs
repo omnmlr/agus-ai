@@ -2,6 +2,8 @@ import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { badInput, decodeBase64, digest, hex256, object, requireCondition, stableJson } from './security.mjs';
 
 export const physicalTarget = 'physical-arm64';
+export const demonstrationEmulator = 'demo-emulator';
+export const demonstrationOwner = '3ba1bc45-7602-4ee0-9e6c-05cb84afd52e';
 export function isDevnetCampaignNetwork(network) {
   return network?.cluster === 'devnet'
     && network.genesis === 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
@@ -37,13 +39,14 @@ export function missing(condition, label) {
 
 export function pilotConfig(env) {
   const flag = env.AGUS_PRODUCT_PILOT;
+  const publicAccess = flag === 'public-demo';
   const paidPhysical = env.AGUS_NATIVE_PHYSICAL_DEVNET ?? '0';
   if (!['0', '1'].includes(paidPhysical) || (paidPhysical === '1' &&
-      (flag !== 'private-preview' || env.AGUS_NATIVE_PHYSICAL_PREVIEW !== '1'))) {
+      (!['private-preview', 'public-demo'].includes(flag) || env.AGUS_NATIVE_PHYSICAL_PREVIEW !== '1'))) {
     throw new Error('AGUS_NATIVE_PHYSICAL_DEVNET requires the private ARM64 preview');
   }
   if (!flag || flag === '0') return null;
-  const hosted = flag === 'private-preview';
+  const hosted = flag === 'private-preview' || publicAccess;
   const physical = env.AGUS_NATIVE_PHYSICAL_PREVIEW ?? '0';
   if (!['0', '1'].includes(physical)) throw new Error('AGUS_NATIVE_PHYSICAL_PREVIEW must be 0 or 1');
   if (!hosted && flag !== '1') throw new Error('AGUS_PRODUCT_PILOT has an unsupported value');
@@ -53,10 +56,15 @@ export function pilotConfig(env) {
   const personIds = value => (value ?? '').split(',').map(id => id.trim()).filter(Boolean);
   const validPersonId = id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id);
   const members = personIds(env.AGUS_PILOT_MEMBER_IDS);
+  const publishers = new Set(personIds(env.AGUS_PILOT_PUBLISHER_IDS));
   if (hosted && (env.NODE_ENV !== 'production' || !env.AGUS_DATABASE_URL ||
-    env.AGUS_PUBLIC_ORIGIN !== 'https://agusai.grindcity.app' || !members.length || members.length > 40 ||
+    env.AGUS_PUBLIC_ORIGIN !== 'https://agusai.grindcity.app' || (!publicAccess && !members.length) || members.length > 40 ||
     members.some(id => !validPersonId(id)))) {
     throw new Error('AGUS_PRODUCT_PILOT private-preview requires production Postgres, the AGUS HTTPS origin and an explicit person allowlist');
+  }
+
+  if (publishers.size > 40 || [...publishers].some(id => !validPersonId(id) || id === demonstrationOwner)) {
+    throw new Error('AGUS_PILOT_PUBLISHER_IDS must contain only approved account IDs');
   }
 
   let key;
@@ -69,7 +77,7 @@ export function pilotConfig(env) {
   let entries;
   try {
     entries = JSON.parse(env.AGUS_NATIVE_REVIEWED_BUILDS ?? '[]');
-    if (!Array.isArray(entries) || entries.length > 16 || (hosted && !entries.length)) throw new Error();
+    if (!Array.isArray(entries) || entries.length > 16 || (hosted && !publicAccess && !entries.length)) throw new Error();
     for (const entry of entries) {
       exact(entry, ['sha256', 'packageName', 'signerSha256', 'component', 'publisherId'], 'reviewed workload');
       if (!hex256(entry.sha256) || !hex256(entry.signerSha256)
@@ -77,7 +85,7 @@ export function pilotConfig(env) {
         || !/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){2,}$/.test(entry.packageName)
         || entry.packageName.startsWith('com.android.') || entry.packageName.startsWith('com.google.android.')
         || ['app.agus.runtime.preview', 'app.agus.companion'].includes(entry.packageName)
-        || (hosted && !members.includes(entry.publisherId))
+        || (hosted && !(publicAccess ? publishers.has(entry.publisherId) : members.includes(entry.publisherId)))
         || (entry.publisherId !== undefined && !validPersonId(entry.publisherId))) throw new Error();
       const component = entry.component ?? '.TestActivity';
       if (typeof component !== 'string' || component.length > 120 || !/^(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(component)) throw new Error();
@@ -88,14 +96,16 @@ export function pilotConfig(env) {
     throw new Error('AGUS_NATIVE_REVIEWED_BUILDS must list exact local preview APK, package, and signer digests');
   }
   const reviewerIds = personIds(env.AGUS_PILOT_REVIEWER_IDS);
-  if (reviewerIds.length > 30 || reviewerIds.some(id => !validPersonId(id) || (hosted && !members.includes(id)))) {
+  if (reviewerIds.length > 30 || reviewerIds.some(id => !validPersonId(id) || (hosted && !publicAccess && !members.includes(id)))) {
     throw new Error('AGUS_PILOT_REVIEWER_IDS must contain local person IDs');
   }
   return {
-    tier: hosted ? 'private-preview' : 'development',
+    tier: publicAccess ? 'public-demo' : hosted ? 'private-preview' : 'development',
+    publicAccess,
+    publisherIds: publishers,
     physicalPreview: physical === '1',
     physicalDevnet: paidPhysical === '1',
-    memberIds: hosted ? new Set(members) : null,
+    memberIds: hosted && !publicAccess ? new Set(members) : null,
     reviewerIds: new Set(reviewerIds),
     manifestSigningKey: key,
     manifestKeyId: digest(createPublicKey(key).export({ format: 'der', type: 'spki' })),
@@ -105,6 +115,22 @@ export function pilotConfig(env) {
 
 export function pilotMember(pilot, id) {
   return !pilot.memberIds || pilot.memberIds.has(id);
+}
+
+export function pilotPublisher(pilot, id) {
+  return !pilot.publicAccess || pilot.publisherIds.has(id);
+}
+
+export function hostedAssignmentAllowed(pilot, campaign, assignment, installation) {
+  if (!pilot.publicAccess) return !campaign?.publicDemonstration;
+  if (installation.tier !== pilot.tier) return false;
+  if (campaign?.publicDemonstration) {
+    return campaign.id === pilot.demonstration?.campaignId && assignment.demonstrationUserId === installation.ownerId
+      && (installation.deviceTarget === demonstrationEmulator || (installation.deviceTarget === physicalTarget && pilot.physicalPreview));
+  }
+  return installation.deviceTarget !== demonstrationEmulator
+    && campaign?.revisions[assignment.campaignRevision - 1]?.visibility === 'invited'
+    && pilotPublisher(pilot, assignment.ownerId);
 }
 
 export function reviewedWorkload(pilot, build, publisherId) {

@@ -1,3 +1,4 @@
+import { installPublicDemonstration } from './public-demonstration.mjs';
 import { purgeExpiredCampaignEvidence } from './campaign-retention.mjs';
 import { createCampaignSettlementWorker } from './campaign-escrow.mjs';
 import { createServer } from 'node:http';
@@ -39,7 +40,7 @@ export function configFromEnv(env) {
     directory: env.AGUS_LOCAL_DATA_DIR,
     providerBootstrapToken,
     idempotencySecret: env.AGUS_IDEMPOTENCY_SECRET ?? providerBootstrapToken,
-    registrationToken: env.AGUS_REGISTRATION_TOKEN,
+    registrationToken: env.AGUS_PRODUCT_PILOT === 'public-demo' ? undefined : env.AGUS_REGISTRATION_TOKEN,
     identity: identityConfig(env),
     androidAppLinks: androidAppLinks(env),
     pilot: pilotConfig(env),
@@ -57,11 +58,14 @@ export function configFromEnv(env) {
   };
 }
 
-export async function createControlPlane({ env = process.env, overrides = {} } = {}) {
+export async function createControlPlane({ env = process.env, overrides = {}, demonstrationApk } = {}) {
   const config = { ...configFromEnv(env), ...overrides };
   const store = config.databaseUrl ? await createPgStore(config.databaseUrl) : await createFileStore(config.directory);
   let settlement;
   try {
+    if (config.pilot?.publicAccess) {
+      await installPublicDemonstration(store, config.pilot, demonstrationApk, env.AGUS_ANDROID_CERT_SHA256, config.now());
+    }
     if (env.AGUS_SETTLEMENT_ENABLED === '1') {
       const { createSettlementFromEnv } = await import('../../settlement/index.mjs');
       settlement = await createSettlementFromEnv({ pool: store.pool, env });

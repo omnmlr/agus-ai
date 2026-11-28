@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { digest, hex256, requireCondition, stableJson, string, token } from './security.mjs';
 import {
-  conflict, exact, integer, manifestEnvelope, missing, nativeClasses, own,
+  conflict, demonstrationEmulator, exact, hostedAssignmentAllowed, integer, manifestEnvelope, missing, nativeClasses, own,
   p256PublicKey, physicalAssignmentAllowed, physicalTarget, qualifyingPolicy, reviewedWorkload, sdkVersion,
   verifyNativeProof, workProfilePolicy,
 } from './pilot-policy.mjs';
@@ -13,9 +13,11 @@ const qualificationMs = 7 * 24 * 60 * minute;
 export function startNativeEnrollment(state, user, input, now, pilot) {
   const { tier } = pilot;
   exact(input, ['runtimeClass', 'appVersion', 'policyVersion', 'deviceTarget'], 'enrollment');
-  requireCondition(input.deviceTarget === undefined || (input.deviceTarget === physicalTarget
-    && pilot.physicalPreview && nativeClasses.includes(input.runtimeClass)),
-  'This physical runtime target is unavailable', 'physical_preview_unavailable', 403);
+  const target = input.deviceTarget;
+  requireCondition((target === undefined && !pilot.publicAccess)
+    || (target === physicalTarget && pilot.physicalPreview && nativeClasses.includes(input.runtimeClass))
+    || (target === demonstrationEmulator && pilot.publicAccess && input.runtimeClass === 'phone_cooperative'),
+  'This runtime target is unavailable', 'physical_preview_unavailable', 403);
   requireCondition(nativeClasses.includes(input.runtimeClass) && input.policyVersion === workProfilePolicy,
     'Unsupported runtime or work-profile policy');
   const pending = Object.values(state.runtimeEnrollments);
@@ -92,7 +94,8 @@ export function nativeHeartbeat(state, installation, proof, now) {
   conflict(integer(value.sequence, 1, Number.MAX_SAFE_INTEGER, 'heartbeat sequence') > installation.sequence,
     'Heartbeat sequence is stale', 'stale_sequence');
   const ready = qualifyingPolicy(value.policy)
-    && (installation.deviceTarget !== physicalTarget || value.policy.abi === 'arm64-v8a');
+    && (installation.deviceTarget !== physicalTarget || value.policy.abi === 'arm64-v8a')
+    && (installation.deviceTarget !== demonstrationEmulator || (value.policy.abi === 'x86_64' && value.policy.apiLevel === 35));
   const seconds = integer(value.windowSeconds, 0, 900, 'authorization window');
   const windowId = string(value.windowId, 'authorization window ID', 80);
   installation.sequence = value.sequence;
@@ -132,8 +135,10 @@ export function revokeNativeInstallation(state, user, id, now) {
 export function issueNativeLease(state, installation, assignment, task, build, pilot, now) {
   const review = reviewedWorkload(pilot, build, assignment.ownerId);
   conflict(review, 'Build lacks publisher authorization and an operator-reviewed digest and signer', 'build_not_reviewed');
-  conflict(installation.deviceTarget !== physicalTarget || physicalAssignmentAllowed(pilot, task, build, assignment.ownerId,
-    own(state.campaigns, assignment.campaignId), assignment),
+  const campaign = own(state.campaigns, assignment.campaignId);
+  conflict(hostedAssignmentAllowed(pilot, campaign, assignment, installation)
+    && (campaign?.publicDemonstration || installation.deviceTarget !== physicalTarget
+      || physicalAssignmentAllowed(pilot, task, build, assignment.ownerId, campaign, assignment)),
   'Physical preview requires an eligible reviewed offline ARM64 assignment', 'physical_workload_unavailable');
   conflict(publicInstallation(installation, now).readiness === 'ready' &&
     assignment.state === 'reserved' && assignment.installationId === installation.id &&

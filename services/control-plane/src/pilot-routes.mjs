@@ -3,7 +3,7 @@ import { escrowRoute, isEscrowRoute } from './campaign-escrow.mjs';
 import { qualified } from './qualifications.mjs';
 import { authSession } from './domain.mjs';
 import { digest, readJson, requireCondition } from './security.mjs';
-import { boundJson, conflict, exact, missing, own, physicalTarget, pilotMember } from './pilot-policy.mjs';
+import { boundJson, conflict, exact, missing, own, physicalTarget, demonstrationEmulator, pilotMember } from './pilot-policy.mjs';
 import {
   authenticateNativeLease, authenticateRuntime, completeNativeEnrollment, issueNativeLease,
   nativeBuildForLease, nativeHeartbeat, publicInstallation, receiveNativeCleanup, receiveNativeReport, receiveNativeStop,
@@ -28,7 +28,9 @@ function nativePersonRoute(state, user, route, method, input, now, pilot) {
 
 function runtimeEnabled(pilot, installation) {
   return pilotMember(pilot, installation.ownerId) && (installation.tier ?? 'development') === pilot.tier
-    && (installation.deviceTarget !== physicalTarget || pilot.physicalPreview);
+    && (installation.deviceTarget !== physicalTarget || pilot.physicalPreview)
+    && (installation.deviceTarget !== demonstrationEmulator || pilot.publicAccess)
+    && (!pilot.publicAccess || [physicalTarget, demonstrationEmulator].includes(installation.deviceTarget));
 }
 
 function transport(state, pilot, credential, route, method, input, now) {

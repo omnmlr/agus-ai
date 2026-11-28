@@ -164,7 +164,7 @@ export function generatedAssets() {
   files.set('/index.html', page({
     path: '/', title: 'AGUS AI · Android testing and execution evidence',
     description: 'Test Android apps, evaluate agents, and bring human feedback into the same workflow. Inspect signed execution evidence and supported Solana outcomes.',
-    content: home(cta), className: 'home-page',
+    content: home(cta + '<!-- AGUS_ANDROID_DOWNLOAD -->'), className: 'home-page',
   }));
   for (const [path, body] of Object.entries(articles)) files.set(path + '.html', article(path, body));
   files.set('/robots.txt', `User-agent: *\nDisallow: /console.html\nDisallow: /api/\nDisallow: /invite\nSitemap: ${config.origin}/sitemap.xml\n`);

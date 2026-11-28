@@ -1,7 +1,7 @@
 import { createCampaignExport, readCampaignExport, trainingConsent } from './campaign-training.mjs';
 import { campaignEarnings } from './campaign-escrow.mjs';
 import { idempotencyRecord } from './idempotency.mjs';
-import { missing } from './pilot-policy.mjs';
+import { missing, pilotPublisher } from './pilot-policy.mjs';
 import {
   campaignReport, campaignView, changeCampaign, contributorTransition, listAssignments, ownCampaign,
   refreshCampaigns, reviewSubmission, saveCampaign, sendSubmission, signedAssignmentReceipt,
@@ -24,6 +24,7 @@ export function campaignRoute(state, user, route, method, input, config, now, re
     if (method === 'POST' && id && operation === 'review' && !suffix) return qualificationAppeals(state, user, id, input, now);
   }
   if (resource === 'campaigns') {
+    missing(pilotPublisher(config.pilot, user.id), 'Campaign publishing');
     if (!id && method === 'GET') {
       return { campaigns: Object.values(state.campaigns).filter(entry => entry.ownerId === user.id)
         .slice(-50).reverse().map(campaignView), fundingNetwork: config.campaignChain?.network ?? null };
@@ -52,7 +53,7 @@ export function campaignRoute(state, user, route, method, input, config, now, re
   }
   if (resource === 'assignments' && id && !suffix && method === 'POST') {
     if (operation === 'submissions') return sendSubmission(state, user, id, input, now);
-    if (operation === 'reviews') return reviewSubmission(state, user, id, input, now);
+    if (operation === 'reviews' && pilotPublisher(config.pilot, user.id)) return reviewSubmission(state, user, id, input, now);
   }
   if (resource === 'me' && id === 'qualifications') {
     if (!operation && method === 'GET') return qualificationView(state, user, now);

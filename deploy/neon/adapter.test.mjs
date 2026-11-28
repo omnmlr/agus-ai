@@ -74,3 +74,21 @@ test('maintenance refuses API requests at the original Neon origin before starti
   }
   assert.equal(startups, 0);
 });
+
+test('the permanent Android download and homepage link serve only a packaged release', async () => {
+  const assets = new Map([['/index.html', { type: 'text/html', bytes: Buffer.from('<main><!-- AGUS_ANDROID_DOWNLOAD --></main>') }]]);
+  const url = 'https://agusai.grindcity.app/downloads/agus.apk';
+  const bytes = Buffer.from([80, 75, 3, 4, 1, 2, 3]);
+  const start = () => { throw new Error('A static download must not start the control plane'); };
+  const unpublished = createNeonHandler({ assets, createService: start });
+  assert.equal((await unpublished.fetch(new Request(url))).status, 404);
+  const published = createNeonHandler({ assets, createService: start, androidApk: bytes });
+  const page = await published.fetch(new Request('https://agusai.grindcity.app/'));
+  assert.match(await page.text(), /href="\/downloads\/agus.apk"/);
+  const head = await published.fetch(new Request(url, { method: 'HEAD' }));
+  assert.equal(head.headers.get('content-type'), 'application/vnd.android.package-archive');
+  assert.equal(head.headers.get('content-length'), String(bytes.length));
+  assert.equal((await head.arrayBuffer()).byteLength, 0);
+  const response = await published.fetch(new Request(url));
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+});

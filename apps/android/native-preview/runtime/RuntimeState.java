@@ -32,7 +32,17 @@ final class RuntimeState {
 
     static SharedPreferences prefs(Context context) { return context.getSharedPreferences(KEY, Context.MODE_PRIVATE); }
 
-    static boolean physical() { return "physical-arm64".equals(PreviewConfig.DEVICE_TARGET); }
+    static String deviceTarget() {
+        if ("public-demo".equals(PreviewConfig.TIER) && approvedEmulator()) return "demo-emulator";
+        return PreviewConfig.DEVICE_TARGET;
+    }
+
+    static boolean physical() { return "physical-arm64".equals(deviceTarget()); }
+
+    private static boolean approvedEmulator() {
+        return Build.VERSION.SDK_INT == 35 && "x86_64".equals(primaryAbi()) && "ranchu".equals(Build.HARDWARE)
+            && Build.FINGERPRINT.startsWith("Android/sdk_phone64_x86_64/");
+    }
 
     private static String primaryAbi() {
         return Build.SUPPORTED_ABIS.length == 0 ? "other" : Build.SUPPORTED_ABIS[0];
@@ -43,8 +53,7 @@ final class RuntimeState {
             if (Build.VERSION.SDK_INT < 35 || !"arm64-v8a".equals(primaryAbi())) {
                 return "The physical preview requires Android 15 or later with ARM64 support.";
             }
-        } else if (Build.VERSION.SDK_INT != 35 || !"ranchu".equals(Build.HARDWARE)
-            || !Build.FINGERPRINT.startsWith("Android/sdk_phone64_x86_64/")) {
+        } else if (!approvedEmulator()) {
             return "This build requires the disposable AOSP Android 15 preview image.";
         }
         if (!context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS)
@@ -269,7 +278,7 @@ final class RuntimeState {
             signerSha256 = build.getString("signerSha256");
             if (!PreviewConfig.REVIEWED_PACKAGES.contains(packageName) || !id.equals(value.getString("leaseId")) ||
                 !PreviewConfig.TIER.equals(value.optString("tier", "development")) ||
-                !PreviewConfig.DEVICE_TARGET.equals(value.optString("deviceTarget", "emulator")) ||
+                !deviceTarget().equals(value.optString("deviceTarget", "emulator")) ||
                 (physical() && !(("phone_human".equals(value.optString("runtimeClass"))
                     && "human_test".equals(value.optString("taskKind"))) || ("phone_cooperative".equals(value.optString("runtimeClass"))
                     && "automated_test".equals(value.optString("taskKind"))))) ||

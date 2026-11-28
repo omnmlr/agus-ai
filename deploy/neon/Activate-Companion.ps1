@@ -13,7 +13,7 @@ param(
   [guid]$PublisherId,
   [guid]$ContributorId,
   [guid]$ReviewerId,
-  [ValidateSet('SignRelease','NeonPreview','PaidPreflight','PauseNeon','StartStockholm','VerifyPaid','StopStockholm','ResumeNeon')]
+  [ValidateSet('SignRelease','PublicRelease','NeonPreview','PaidPreflight','PauseNeon','StartStockholm','VerifyPaid','StopStockholm','ResumeNeon')]
   [string]$Mode = 'NeonPreview',
   [ValidatePattern('^[a-zA-Z0-9_.-]+$')][string]$StockholmSshAlias,
   [ValidatePattern('^/[a-zA-Z0-9_/-]+$')][string]$StockholmReleaseDirectory,
@@ -26,7 +26,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Mode -eq 'SignRelease') {
+if ($Mode -eq 'SignRelease' -or ($Mode -eq 'PublicRelease' -and !$CompanionApk)) {
   if (!$UnsignedCompanion -or !$UnsignedReviewedFixture -or !$ReleaseRevision -or !$SignedOutputDirectory) {
     throw 'Provide both unsigned release files, their exact revision and a fresh output directory.'
   }
@@ -44,7 +44,9 @@ if ($Mode -eq 'SignRelease') {
   }
   if ($CompanionSigningStore) { $parameters.SigningStore = $CompanionSigningStore }
   & $signer @parameters
-  return
+  if ($Mode -eq 'SignRelease') { return }
+  $CompanionApk = Join-Path $SignedOutputDirectory 'agus-companion-release.apk'
+  $ReviewedFixture = Join-Path $SignedOutputDirectory 'agus-reviewed-fixture.apk'
 }
 if (!$FunctionZip -or !$FunctionSha256 -or !$CompanionApk -or $ExpectedActiveDeployment -lt 1) {
   throw 'Provide the verified Function ZIP, signed Companion and current Neon deployment ID.'
@@ -149,6 +151,44 @@ function Confirm-ManifestPin([string]$Path, [string]$Pin) {
   throw "$([IO.Path]::GetFileName($Path)) does not contain the approved workload signing pin."
 }
 
+function New-PublicBundle([string]$Template, [string]$Companion, [string]$Fixture, [string]$Destination) {
+  if (Test-Path -LiteralPath $Destination) { throw 'Use a fresh public Function ZIP output path.' }
+  $source = [IO.Compression.ZipFile]::OpenRead($Template)
+  try {
+    $entry = $source.GetEntry('index.mjs')
+    $reader = [IO.StreamReader]::new($entry.Open())
+    try { $code = $reader.ReadToEnd() } finally { $reader.Dispose() }
+  } finally { $source.Dispose() }
+  foreach ($part in @(
+    @{ marker = '__AGUS_SIGNED_COMPANION_BASE64__'; file = $Companion; limit = 12582912 },
+    @{ marker = '__AGUS_REVIEWED_FIXTURE_BASE64__'; file = $Fixture; limit = 2000000 })) {
+    if ([regex]::Matches($code, $part.marker).Count -ne 1 -or (Get-Item -LiteralPath $part.file).Length -gt $part.limit) {
+      throw 'The public Function template or its signed input is invalid.'
+    }
+    $code = $code.Replace($part.marker, [Convert]::ToBase64String([IO.File]::ReadAllBytes($part.file)))
+  }
+  $archive = [IO.Compression.ZipFile]::Open($Destination, [IO.Compression.ZipArchiveMode]::Create)
+  try {
+    $entry = $archive.CreateEntry('index.mjs', [IO.Compression.CompressionLevel]::Optimal)
+    $writer = [IO.StreamWriter]::new($entry.Open(), [Text.UTF8Encoding]::new($false))
+    try { $writer.Write($code) } finally { $writer.Dispose() }
+  } finally { $archive.Dispose() }
+  return (Get-Item -LiteralPath $Destination).FullName
+}
+
+function Confirm-PublicApk([string]$Apk) {
+  $response = $public.GetAsync("$origin/downloads/agus.apk").GetAwaiter().GetResult()
+  try {
+    if (![bool]$response.IsSuccessStatusCode -or $response.Content.Headers.ContentType.MediaType -ne 'application/vnd.android.package-archive') {
+      throw 'The permanent website APK URL did not return the Android package.'
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $actualHash = [BitConverter]::ToString($sha.ComputeHash($response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())).Replace('-','') }
+    finally { $sha.Dispose() }
+    if ($actualHash -ne (Get-FileHash -LiteralPath $Apk).Hash) { throw 'The hosted APK differs from the verified signed release.' }
+  } finally { $response.Dispose() }
+}
+
 function Get-ActiveFunction {
   $response = $neon.GetAsync($functionUrl).GetAwaiter().GetResult()
   try {
@@ -200,7 +240,7 @@ function Wait-Deployment([int]$Id, [string[]]$RetainedBindings) {
 }
 
 $bundle = Confirm-Bundle $FunctionZip $FunctionSha256
-$rollback = if ($Mode -eq 'NeonPreview') {
+$rollback = if ($Mode -eq 'NeonPreview' -or ($Mode -eq 'PublicRelease' -and $Activate)) {
   if (!$RollbackZip -or !$RollbackSha256) { throw 'The Neon bundle replacement requires the exact reviewed rollback ZIP.' }
   Confirm-Bundle $RollbackZip $RollbackSha256
 }
@@ -217,9 +257,9 @@ if ($LASTEXITCODE -ne 0 -or !($badging -match "^package: name='app\.agus\.compan
   throw 'Expected the non-debuggable AGUS Companion APK.'
 }
 $preview = @{}
-if ($ReviewedFixture -or $ManifestPublicFile -or $PublisherId -ne [guid]::Empty -or $ContributorId -ne [guid]::Empty) {
-  if (!$ReviewedFixture -or !$ManifestPublicFile -or $PublisherId -eq [guid]::Empty -or
-      $ContributorId -eq [guid]::Empty -or $ContributorId -eq $PublisherId) {
+if ($Mode -eq 'PublicRelease' -or $ReviewedFixture -or $ManifestPublicFile -or $PublisherId -ne [guid]::Empty -or $ContributorId -ne [guid]::Empty) {
+  if (!$ReviewedFixture -or !$ManifestPublicFile -or ($Mode -ne 'PublicRelease' -and
+      ($PublisherId -eq [guid]::Empty -or $ContributorId -eq [guid]::Empty -or $ContributorId -eq $PublisherId))) {
     throw 'Private preview requires the signed fixture, the public manifest pin and two distinct AGUS account IDs.'
   }
   $fixture = (Get-Item -LiteralPath $ReviewedFixture).FullName
@@ -258,15 +298,33 @@ try {
     component = '.TestActivity'
     publisherId = $PublisherId.ToString()
   }
-  $preview = @{
-    AGUS_PRODUCT_PILOT = 'private-preview'
-    AGUS_NATIVE_PHYSICAL_PREVIEW = '1'
-    AGUS_PILOT_MEMBER_IDS = "$PublisherId,$ContributorId"
-    AGUS_NATIVE_MANIFEST_PKCS8 = $env:AGUS_NATIVE_MANIFEST_PKCS8
-    AGUS_NATIVE_REVIEWED_BUILDS = ConvertTo-Json -InputObject @($entry) -Compress
+  if ($Mode -eq 'PublicRelease') {
+    $packageLine = $badging | Where-Object { $_ -match "^package: name='app\.agus\.companion'" } | Select-Object -First 1
+    $versionCode = [regex]::Match($packageLine, "versionCode='(\d+)'").Groups[1].Value
+    if (!$versionCode -or [long]$versionCode -lt 4) { throw 'Public launch requires the signed 0.4.0 Companion or later.' }
+    if ($ReviewerId -ne [guid]::Empty -and $ReviewerId -eq $PublisherId) { throw 'Publisher and dispute-review roles must use separate accounts.' }
+    $preview = @{
+      AGUS_PRODUCT_PILOT = 'public-demo'
+      AGUS_NATIVE_PHYSICAL_PREVIEW = '1'
+      AGUS_NATIVE_MANIFEST_PKCS8 = $env:AGUS_NATIVE_MANIFEST_PKCS8
+    }
+    if ($PublisherId -ne [guid]::Empty) { $preview.AGUS_PILOT_PUBLISHER_IDS = $PublisherId.ToString() }
+    if ($ReviewerId -ne [guid]::Empty) { $preview.AGUS_PILOT_REVIEWER_IDS = $ReviewerId.ToString() }
+    if (!$SignedOutputDirectory) { throw 'Supply the directory for the signed public Function bundle.' }
+    $null = New-Item -ItemType Directory -Path $SignedOutputDirectory -Force
+    $bundle = New-PublicBundle $bundle $apk $fixture (Join-Path $SignedOutputDirectory 'agus-neon-public-release.zip')
+    Write-Output "Packaged signed public release ZIP $((Get-FileHash -LiteralPath $bundle).Hash.ToLowerInvariant())."
+  } else {
+    $preview = @{
+      AGUS_PRODUCT_PILOT = 'private-preview'
+      AGUS_NATIVE_PHYSICAL_PREVIEW = '1'
+      AGUS_PILOT_MEMBER_IDS = "$PublisherId,$ContributorId"
+      AGUS_NATIVE_MANIFEST_PKCS8 = $env:AGUS_NATIVE_MANIFEST_PKCS8
+      AGUS_NATIVE_REVIEWED_BUILDS = ConvertTo-Json -InputObject @($entry) -Compress
+    }
   }
 }
-if ($Mode -ne 'NeonPreview') {
+if ($Mode -notin @('NeonPreview','PublicRelease')) {
   if (!$preview.Count -or $ReviewerId -eq [guid]::Empty -or $ReviewerId -in @($PublisherId,$ContributorId)) {
     throw 'Paid launch requires reviewed APKs and three distinct accounts for the publisher, contributor and independent reviewer.'
   }
@@ -282,7 +340,7 @@ if ($Mode -eq 'PaidPreflight') {
   return
 }
 if (!$Activate) {
-  if ($Mode -ne 'NeonPreview') { throw 'Use -Activate for the selected hosted operation, or PaidPreflight for local checks.' }
+  if ($Mode -notin @('NeonPreview','PublicRelease')) { throw 'Use -Activate for the selected hosted operation, or PaidPreflight for local checks.' }
   Write-Output "Local preflight passed. Companion certificate $fingerprint. Expected rollback deployment $ExpectedActiveDeployment."
   return
 }
@@ -307,7 +365,7 @@ try {
   foreach ($name in @('AGUS_DATABASE_URL','DATABASE_URL','DATABASE_URL_UNPOOLED','AGUS_GOOGLE_CALLBACK_URL','AGUS_AUTH_RETURN_URL','AGUS_GOOGLE_CLIENT_ID','AGUS_GOOGLE_CLIENT_SECRET','AGUS_RESEND_API_KEY','AGUS_SETTLEMENT_ENABLED')) {
     if ($retained -notcontains $name) { throw "The current deployment is missing $name." }
   }
-  if ($Mode -ne 'NeonPreview') {
+  if ($Mode -notin @('NeonPreview','PublicRelease')) {
     $native = [Uri]$before.invocation_url
     if ($native.Scheme -ne 'https' -or $native.UserInfo -or $native.Query -or $native.Fragment) { throw 'The existing Neon invocation URL was not returned.' }
     function Confirm-Maintenance([string]$Base, [bool]$Enabled) {
@@ -413,6 +471,7 @@ try {
     $actual = @(Get-HostedState)
     if ($actual.Count -ne 1 -or $actual[0] -ne $fingerprint) { throw 'Hosted App Links fingerprint does not match the signed Companion.' }
     if ($preview.Count) { Confirm-HostedPilot $true }
+    if ($Mode -eq 'PublicRelease') { Confirm-PublicApk $apk }
     Write-Output "Deployment $id verified with PostgreSQL, console HTTP 200, projects HTTP 401, and matching App Links."
   } catch {
     $state = Get-ActiveFunction

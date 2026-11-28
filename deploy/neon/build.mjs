@@ -30,6 +30,14 @@ await build({
   bundle: true, minify: true, platform: 'node', target: 'node24', format: 'esm',
   banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
   plugins: [{
+    name: 'embed-protected-release-inputs',
+    setup(builder) {
+      builder.onResolve({ filter: /^agus-public-release$/ }, () => ({ path: 'release', namespace: 'agus-release' }));
+      builder.onLoad({ filter: /.*/, namespace: 'agus-release' }, () => ({
+        contents: 'export const app = "__AGUS_SIGNED_COMPANION_BASE64__"; export const fixture = "__AGUS_REVIEWED_FIXTURE_BASE64__";',
+      }));
+    },
+  }, {
     name: 'embed-public-assets',
     setup(builder) {
       builder.onResolve({ filter: /^agus-web-assets$/ }, () => ({ path: 'site', namespace: 'agus-assets' }));

@@ -52,7 +52,7 @@ function proxyToControlPlane(port, request, url) {
   });
 }
 
-export function createNeonHandler({ assets, createService, maintenance = false, reportError = () => {} }) {
+export function createNeonHandler({ assets, createService, androidApk, maintenance = false, reportError = () => {} }) {
   let startup;
 
   function getPort() {
@@ -92,6 +92,12 @@ export function createNeonHandler({ assets, createService, maintenance = false, 
       if (!['GET', 'HEAD'].includes(request.method)) {
         return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
       }
+      if (url.pathname === '/downloads/agus.apk' && androidApk) {
+        return new Response(request.method === 'HEAD' ? null : androidApk, {
+          headers: { ...webPolicies, 'Content-Type': 'application/vnd.android.package-archive',
+            'Content-Disposition': 'attachment; filename="agus.apk"', 'Content-Length': String(androidApk.length) },
+        });
+      }
       const invitation = /^\/invite(?:\/([A-Za-z0-9_-]{24,100}))?\/?$/.exec(url.pathname);
       if (invitation) {
         const location = '/console.html' + (invitation[1] ? '#invite/' + invitation[1] : '');
@@ -108,9 +114,13 @@ export function createNeonHandler({ assets, createService, maintenance = false, 
       const asset = assets.get(assetPath(url.pathname));
       const page = asset ?? assets.get('/404.html');
       if (!page) return new Response('Page not found.', { status: 404 });
-      return new Response(request.method === 'HEAD' ? null : page.bytes, {
+      const bytes = androidApk && assetPath(url.pathname) === '/index.html'
+        ? Buffer.from(page.bytes.toString('utf8').replace('<!-- AGUS_ANDROID_DOWNLOAD -->',
+          '<a class="site-button secondary" href="/downloads/agus.apk">Download AGUS for Android</a>'))
+        : page.bytes;
+      return new Response(request.method === 'HEAD' ? null : bytes, {
         status: asset ? 200 : 404,
-        headers: { ...webPolicies, 'Content-Type': page.type, 'Content-Length': String(page.bytes.length) },
+        headers: { ...webPolicies, 'Content-Type': page.type, 'Content-Length': String(bytes.length) },
       });
     },
   };

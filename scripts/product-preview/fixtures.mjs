@@ -2,11 +2,13 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { digest } from '../../services/control-plane/src/security.mjs';
 import { createControlPlane } from '../../services/control-plane/src/server.mjs';
+import { pilotConfig } from '../../services/control-plane/src/pilot-policy.mjs';
 import { verifyNativeReceipt } from '../../packages/developer-client/src/native-receipt.mjs';
 
 const directory = resolve(process.argv[2]);
 const action = process.argv[3];
 const journey = process.env.AGUS_PREVIEW_JOURNEY ?? 'full';
+const publicDemo = process.env.AGUS_PREVIEW_PUBLIC_DEMO === '1';
 if (!['full', 'safety', 'cooperative', 'partner', 'signer', 'correction', 'physical'].includes(journey)) throw Error('Unknown Android preview journey');
 const endpoint = 'http://127.0.0.1:18765/api/v1';
 const testUser = { email: 'reviewer@example.invalid', password: 'DisposablePilotPassword123' };
@@ -32,14 +34,40 @@ const reviewed = { sha256: digest(apk), packageName: partner ? 'org.example.agus
 if (action === 'serve') {
   const data = resolve(directory, 'database');
   await mkdir(data, { recursive: true, mode: 0o700 });
-  const app = await createControlPlane({ env: {
+  const env = {
     AGUS_LOCAL_DATA_DIR: data, AGUS_PROVIDER_BOOTSTRAP_TOKEN: 'disposable-local-fixture-only',
     AGUS_PRODUCT_PILOT: '1', AGUS_NATIVE_MANIFEST_PKCS8: (await readFile(resolve(directory, 'manifest.pkcs8'), 'utf8')).trim(),
     AGUS_NATIVE_REVIEWED_BUILDS: JSON.stringify([reviewed]),
     ...(journey === 'physical' && { AGUS_NATIVE_PHYSICAL_PREVIEW: '1' }),
-  } });
+  };
+  const app = await createControlPlane({ env, ...(publicDemo && {
+    env: { ...env, AGUS_PUBLIC_ORIGIN: 'https://agusai.grindcity.app',
+      AGUS_ANDROID_CERT_SHA256: reviewed.signerSha256.match(/../g).join(':') },
+    overrides: { pilot: { ...pilotConfig(env), tier: 'public-demo', publicAccess: true } },
+    demonstrationApk: apk,
+  }) });
   app.server.listen(18765, '127.0.0.1');
   process.once('SIGTERM', () => app.server.close(() => app.store.close()));
+} else if (action === 'seed' && publicDemo) {
+  await request('POST', '/auth/register', null, testUser);
+} else if (action === 'review' && publicDemo) {
+  const { token } = await request('POST', '/auth/login', null, testUser);
+  const { assignments } = await request('GET', '/me/assignments', token);
+  const completed = assignments.find(item => item.state === 'accepted');
+  if (!completed) throw Error('Public demonstration did not complete without a reviewer');
+  const evidence = await request('GET', '/assignments/' + completed.id + '/receipt', token);
+  const trustedKey = (await readFile(resolve(directory, 'manifest.public.b64'), 'utf8')).trim();
+  const verified = verifyNativeReceipt(evidence.receipt, trustedKey);
+  const { earnings } = await request('GET', '/me/account-earnings?days=7', token);
+  if (!verified.cleanupConfirmed || verified.buildSha256 !== reviewed.sha256 || verified.assignmentId !== completed.id
+    || earnings.completed !== 1 || earnings.totals.settledAtoms !== '0') {
+    throw Error('Public demonstration receipt or account activity did not verify');
+  }
+  await writeFile(resolve(directory, 'phone_cooperative-receipt.json'), JSON.stringify(evidence, null, 2) + '\n');
+  await writeFile(resolve(directory, 'campaign-evidence.json'), JSON.stringify({
+    scope: 'Android 15 AOSP x86_64 emulator', completed: earnings.completed,
+    settledAtoms: earnings.totals.settledAtoms, cleanupConfirmed: verified.cleanupConfirmed, buildSha256: reviewed.sha256,
+  }, null, 2) + '\n');
 } else if (action === 'seed') {
   const correction = journey === 'correction' ? JSON.parse(await readFile(resolve(directory, 'agent.private.json'), 'utf8')) : null;
   const { token } = correction ? { token: correction.developer } : await request('POST', '/auth/register', null, {

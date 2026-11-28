@@ -132,7 +132,7 @@ public class RuntimeActivity extends Activity {
                 });
                 return;
             }
-            if (RuntimeState.physical()) {
+            if (integrated() || RuntimeState.physical()) {
                 label("Android will ask you to create a separate work profile for reviewed tests.");
                 label(integrated() ? "After setup, open the briefcase-badged AGUS app from your Work apps."
                     : "After setup, open the briefcase-badged Work Runtime from your Work apps.");
@@ -190,7 +190,7 @@ public class RuntimeActivity extends Activity {
                 run(() -> acceptProfileIdentity(PilotApi.request("POST", "/auth/login", null,
                     new JSONObject().put("email", account).put("password", secret))));
             });
-            if ("private-preview".equals(PreviewConfig.TIER)) {
+            if (!"development".equals(PreviewConfig.TIER)) {
                 EditText code = input("Six-digit email code", InputType.TYPE_CLASS_NUMBER);
                 button("Send email code", () -> {
                     String account = email.getText().toString().trim();
@@ -295,11 +295,11 @@ public class RuntimeActivity extends Activity {
             }
             JSONObject begin = new JSONObject().put("runtimeClass", kind).put("appVersion", "phone-preview-1")
                 .put("policyVersion", "managed-profile-v1");
-            if (RuntimeState.physical()) begin.put("deviceTarget", PreviewConfig.DEVICE_TARGET);
+            if (!"emulator".equals(RuntimeState.deviceTarget())) begin.put("deviceTarget", RuntimeState.deviceTarget());
             JSONObject enrollment = PilotApi.request("POST", "/me/runtime-enrollments", person, begin).getJSONObject("enrollment");
             JSONObject binding = enrollment.getJSONObject("binding");
             if (!PreviewConfig.TIER.equals(binding.optString("tier", "development"))
-                || !PreviewConfig.DEVICE_TARGET.equals(binding.optString("deviceTarget", "emulator"))
+                || !RuntimeState.deviceTarget().equals(binding.optString("deviceTarget", "emulator"))
                 || !kind.equals(binding.optString("runtimeClass"))) {
                 throw new SecurityException("Enrollment belongs to a different preview environment");
             }
@@ -385,7 +385,8 @@ public class RuntimeActivity extends Activity {
                 if (!integrated()) label(task.optString("packageName") + "\n" + task.optString("buildSha256"));
                 JSONObject terms = item.optJSONObject("terms").optJSONObject("compensation");
                 if (terms == null) {
-                    label(task.optInt("testUnits") + " nontransferable test units · structured evidence only");
+                    label(task.optInt("testUnits") == 0 ? "Unpaid reviewed demonstration · structured evidence only"
+                        : task.optInt("testUnits") + " nontransferable test units · structured evidence only");
                 } else {
                     JSONObject network = terms.optJSONObject("network");
                     label(amount(terms.optString("amountAtoms"), network) + " " + asset(network) + " on acceptance. Partial after eligible interruption: "

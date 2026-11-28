@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { authSession, notice } from './domain.mjs';
 import { disputeDeadline, mayDispute, publicObligation, publicTransfer, recordObligation } from './campaign-compensation.mjs';
 import { ownCampaign, refreshCampaigns } from './campaigns.mjs';
-import { conflict, exact, missing, own, pilotMember } from './pilot-policy.mjs';
+import { conflict, exact, missing, own, pilotMember, pilotPublisher } from './pilot-policy.mjs';
 import { requireCondition, stableJson, string } from './security.mjs';
 
 const undisputedStates = ['accepted', 'partially_accepted', 'cancelled', 'expired', 'rejected', 'interrupted'];
@@ -197,6 +197,7 @@ export async function escrowRoute({ services, route, method, input }) {
     const now = config.now();
     const user = authSession(state, credential, now);
     missing(pilotMember(config.pilot, user.id), 'Product pilot');
+    if (resource === 'campaigns') missing(pilotPublisher(config.pilot, user.id), 'Campaign publishing');
     refreshCampaigns(state, now);
     return work(state, user, now);
   });
@@ -207,7 +208,7 @@ export async function escrowRoute({ services, route, method, input }) {
     return execute((state, user) => ({ escrow: escrowView(ownCampaign(state, user, id).escrow) }));
   }
   missing(method === 'POST' && (resource === 'campaigns' ? ['quote', 'verify', 'refund'].includes(suffix) : !suffix), 'Route');
-  requireCondition(chain, 'Funded campaign settlement is disabled', 'campaign_settlement_unavailable', 503);
+  if (!chain) return execute(() => requireCondition(false, 'Funded campaign settlement is disabled', 'campaign_settlement_unavailable', 503));
 
   if (resource === 'campaigns' && suffix === 'quote') {
     exact(input, ['expectedRevision'], 'campaign funding quote');

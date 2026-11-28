@@ -106,7 +106,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           signer_digest() { "$tools/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
           test "$(signer_digest apps/android/app/build/outputs/apk/debug/app-debug.apk)" = "$(cat "$lab/fixture-signer.txt")"
-          export AGUS_PREVIEW_JOURNEY=cooperative
+          export AGUS_PREVIEW_JOURNEY=cooperative AGUS_PREVIEW_PUBLIC_DEMO=1
           node scripts/product-preview/fixtures.mjs "$lab" serve > "$out/work-api.log" 2>&1 &
           work_pid=$!
           trap 'kill "$emulator_pid" "$api_pid" "$work_pid" 2>/dev/null || true' EXIT
@@ -144,7 +144,7 @@ jobs:
           npm ci --prefix services/settlement --no-audit --no-fund
           npm ci --prefix services/attestation --no-audit --no-fund
           npm ci --prefix deploy/neon --no-audit --no-fund
-          node --test services/control-plane/test/mobile-account.test.mjs services/control-plane/test/campaigns.test.mjs services/control-plane/test/paid-arm64.test.mjs
+          node --test services/control-plane/test/{mobile-account,campaigns,native-runtime,paid-arm64,public-demonstration}.test.mjs deploy/neon/adapter.test.mjs
           bash deploy/neon/verify-local.sh
       - name: Check activation and signing script syntax
         shell: pwsh
@@ -163,13 +163,13 @@ jobs:
           npm run --prefix deploy/neon build -- "$RUNNER_TEMP/mobile-function"
           (cd "$RUNNER_TEMP/mobile-function" && zip -q -X "$out/agus-neon-function.zip" index.mjs)
           unzip -t "$out/agus-neon-function.zip"
-          cp docs/mobile-onboarding-activation.md "$out/"
+          cp docs/{mobile-onboarding-activation,public-hackathon-release}.md "$out/"
           cp deploy/neon/Activate-Companion.ps1 "$out/"
           mkdir -p "$out/scripts/android" "$out/deploy/stockholm"
           cp scripts/android/{Release-Companion,CompanionTools}.ps1 "$out/scripts/android/"
           cp deploy/stockholm/assetlinks.json "$out/deploy/stockholm/"
           git rev-parse HEAD > "$out/REVISION.txt"
-          (cd "$out" && sha256sum agus-neon-function.zip Activate-Companion.ps1 mobile-onboarding-activation.md scripts/android/*.ps1 deploy/stockholm/assetlinks.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          (cd "$out" && sha256sum agus-neon-function.zip Activate-Companion.ps1 {mobile-onboarding-activation,public-hackathon-release}.md scripts/android/*.ps1 deploy/stockholm/assetlinks.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: agus-mobile-operator
@@ -178,6 +178,7 @@ jobs:
           retention-days: 30
 
   stockholm-paid-host:
+    if: github.ref_name != 'feature/public-hackathon-release'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

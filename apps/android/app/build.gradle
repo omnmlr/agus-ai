@@ -47,7 +47,7 @@ def prepareWorkRuntime = tasks.register('prepareWorkRuntime') {
         new File(destination, 'PreviewConfig.java').text = """package app.agus.companion.runtime;
 final class PreviewConfig {
     static final String MANIFEST_KEY = "${pin}";
-    static final String TIER = "${localWorkTest ? 'development' : 'private-preview'}";
+    static final String TIER = "public-demo";
     static final String DEVICE_TARGET = "${localWorkTest ? 'emulator' : 'physical-arm64'}";
     static final String ORIGIN = "${localWorkTest ? 'http://127.0.0.1:18765/api/v1' : 'https://agusai.grindcity.app/api/v1'}";
     static final String CONTROLLER = "app.agus.companion";
@@ -67,8 +67,8 @@ android {
         applicationId 'app.agus.companion'
         minSdk 28
         targetSdk 35
-        versionCode 3
-        versionName '0.3.0'
+        versionCode 4
+        versionName '0.4.0'
     }
 
     buildFeatures {
