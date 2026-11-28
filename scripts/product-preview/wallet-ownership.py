@@ -47,9 +47,10 @@ def run():
         ui.fill(ui.APP + ":id/auth_" + field, value)
     ui.tap(ui.APP + ":id/auth_sign_in")
     ui.tap("Profile")
-    ui.tap("Verify test wallet")
+    connect = ui.APP + ":id/connect_test_wallet"
+    ui.tap(connect)
     sign("btn_decline")
-    ui.tap("Verify test wallet")
+    ui.tap(connect)
     assert request("/me/payout-wallet", token=token)["payoutWallet"] is None
     ui.record("Declined signature leaves the account without a verified payout wallet")
     sign("btn_authorize")
