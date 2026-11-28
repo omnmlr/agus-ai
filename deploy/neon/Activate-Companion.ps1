@@ -89,6 +89,33 @@ function Get-HostedState {
   } finally { $links.Dispose() }
 }
 
+function Confirm-HostedPilot([bool]$Enabled) {
+  $response = $public.GetAsync("$origin/api/v1/me/runtime-installations").GetAwaiter().GetResult()
+  try {
+    $expectedStatus = if ($Enabled) { 401 } else { 503 }
+    $expectedCode = if ($Enabled) { 'unauthorized' } else { 'pilot_unavailable' }
+    $body = ConvertFrom-Json ($response.Content.ReadAsStringAsync().GetAwaiter().GetResult())
+    if ([int]$response.StatusCode -ne $expectedStatus -or $body.error.code -ne $expectedCode) {
+      throw "Hosted native pilot did not return HTTP $expectedStatus with $expectedCode."
+    }
+  } finally { $response.Dispose() }
+}
+
+function Confirm-ManifestPin([string]$Path, [string]$Pin) {
+  $archive = [IO.Compression.ZipFile]::OpenRead($Path)
+  try {
+    foreach ($entry in ($archive.Entries | Where-Object Name -Match '^classes(\d+)?\.dex$')) {
+      $dex = $entry.Open()
+      $bytes = [IO.MemoryStream]::new()
+      try {
+        $dex.CopyTo($bytes)
+        if ([Text.Encoding]::ASCII.GetString($bytes.ToArray()).Contains($Pin)) { return }
+      } finally { $bytes.Dispose(); $dex.Dispose() }
+    }
+  } finally { $archive.Dispose() }
+  throw "$([IO.Path]::GetFileName($Path)) does not contain the approved workload signing pin."
+}
+
 function Get-ActiveFunction {
   $response = $neon.GetAsync($functionUrl).GetAwaiter().GetResult()
   try {
@@ -184,19 +211,8 @@ try {
 } catch { process.exit(1); }
 '@ | & node --input-type=module - $pin
   if ($LASTEXITCODE -ne 0) { throw 'The operator manifest key does not match the approved P-256 public pin.' }
-  $apkArchive = [IO.Compression.ZipFile]::OpenRead($apk)
-  try {
-    $match = $false
-    foreach ($entry in ($apkArchive.Entries | Where-Object Name -Match '^classes(\d+)?\.dex$')) {
-      $dex = $entry.Open()
-      $bytes = [IO.MemoryStream]::new()
-      try {
-        $dex.CopyTo($bytes)
-        if ([Text.Encoding]::ASCII.GetString($bytes.ToArray()).Contains($pin)) { $match = $true; break }
-      } finally { $bytes.Dispose(); $dex.Dispose() }
-    }
-    if (!$match) { throw 'Companion does not contain the approved workload signing pin.' }
-  } finally { $apkArchive.Dispose() }
+  Confirm-ManifestPin $apk $pin
+  Confirm-ManifestPin $fixture $pin
   $entry = @{
     sha256 = (Get-FileHash -LiteralPath $fixture).Hash.ToLowerInvariant()
     signerSha256 = $hex.ToLowerInvariant()
@@ -247,10 +263,14 @@ try {
   if ($previousCert.Count -gt 1 -or ($retained -contains 'AGUS_ANDROID_CERT_SHA256' -and $previousCert.Count -ne 1)) {
     throw 'Existing App Links settings cannot be reconstructed from the live response.'
   }
+  if ($preview.Count) {
+    if ($previousCert.Count -ne 1 -or $previousCert[0] -ne $fingerprint) {
+      throw 'The private preview requires the existing live Companion certificate.'
+    }
+    Confirm-HostedPilot $false
+  }
   $desired = @{
     AGUS_ANDROID_CERT_SHA256 = $fingerprint
-    AGUS_SETTLEMENT_ENABLED = '0'
-    AGUS_CAMPAIGN_SETTLEMENT_AUTOMATIC = '0'
   }
   foreach ($name in $preview.Keys) { $desired[$name] = $preview[$name] }
   $id = Publish-Function $bundle $desired
@@ -259,6 +279,7 @@ try {
     Wait-Deployment $id ($retained + @($desired.Keys))
     $actual = @(Get-HostedState)
     if ($actual.Count -ne 1 -or $actual[0] -ne $fingerprint) { throw 'Hosted App Links fingerprint does not match the signed Companion.' }
+    if ($preview.Count) { Confirm-HostedPilot $true }
     Write-Output "Deployment $id verified with PostgreSQL, console HTTP 200, projects HTTP 401, and matching App Links."
   } catch {
     $state = Get-ActiveFunction
@@ -266,12 +287,12 @@ try {
       throw "Deployment $id was not positively identified as the only active update. Inspect the owner console before retrying."
     }
     $desired.AGUS_ANDROID_CERT_SHA256 = if ($previousCert.Count) { $previousCert[0] } else { '' }
-    $desired.AGUS_CAMPAIGN_SETTLEMENT_AUTOMATIC = ''
     foreach ($name in $preview.Keys) { $desired[$name] = '' }
     $rollbackId = Publish-Function $rollback $desired
     Wait-Deployment $rollbackId $retained
     $restored = @(Get-HostedState)
     if (($restored -join ',') -ne ($previousCert -join ',')) { throw "Rollback $rollbackId did not restore the prior App Links response." }
+    if ($preview.Count) { Confirm-HostedPilot $false }
     throw "Activation failed verification. Rollback $rollbackId passed hosted checks."
   }
 } finally {

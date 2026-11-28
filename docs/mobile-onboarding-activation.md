@@ -63,7 +63,7 @@ $preview = @{
 .\deploy\neon\Activate-Companion.ps1 @preview -Activate
 ```
 
-The activation script checks both APK signatures, the fixture activity permission, and the APK and server manifest pins. It preserves hosted bindings and clears the new preview bindings during rollback. Use the signed fixture itself for the publisher upload.
+The activation script checks both APK signatures, the fixture activity permission, and the manifest pin in both APKs against the operator key. It checks that the certificate matches the live Companion association and that the pilot changes from disabled to authentication-required after rollout. It inherits hosted bindings and checks for the prior disabled state after rollback. Use the signed fixture itself for the publisher upload.
 
 ## Paid Devnet acceptance
 
