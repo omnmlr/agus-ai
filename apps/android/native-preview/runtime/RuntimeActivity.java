@@ -71,7 +71,7 @@ public class RuntimeActivity extends Activity {
     }
 
     @Override public void onCreate(Bundle saved) {
-        setTheme(R.style.RuntimeTheme);
+        setTheme(integrated() ? getApplicationInfo().theme : R.style.RuntimeTheme);
         super.onCreate(saved);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -104,7 +104,7 @@ public class RuntimeActivity extends Activity {
         setContentView(screenRoot);
         screenRoot.requestApplyInsets();
         var brand = new ImageView(this);
-        brand.setImageResource(R.drawable.brand_lockup_light);
+        brand.setImageResource(integrated() ? R.drawable.brand_lockup_dark : R.drawable.brand_lockup_light);
         brand.setContentDescription(getString(R.string.brand_name));
         brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
         layout.addView(brand, new LinearLayout.LayoutParams(dp(145), dp(33)));
@@ -120,6 +120,7 @@ public class RuntimeActivity extends Activity {
         if (!ProfileAdmin.ownsProfile(this)) {
             if (deviceBlocker != null) {
                 label(deviceBlocker);
+                if (integrated()) button("Back to AGUS", this::finish);
                 return;
             }
             var users = getSystemService(UserManager.class);
