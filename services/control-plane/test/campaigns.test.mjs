@@ -227,7 +227,7 @@ test('physical ARM64 pilot gates offers and grants and completes submission or e
   pilot.config.pilot.physicalPreview = false;
   await as(first, 'POST', '/me/runtime-enrollments', enrollment, 403);
   pilot.config.pilot.physicalPreview = true;
-  await as(first, 'POST', '/me/runtime-enrollments', { ...enrollment, runtimeClass: 'phone_cooperative' }, 403);
+  await as(first, 'POST', '/me/runtime-enrollments', { ...enrollment, runtimeClass: 'dedicated_runner' }, 403);
   const runtime = await enroll(pilot, first, 'phone_human', deviceTarget);
   assert.equal(runtime.binding.deviceTarget, deviceTarget);
   assert.equal(runtime.installation.deviceTarget, deviceTarget);

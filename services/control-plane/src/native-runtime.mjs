@@ -14,7 +14,7 @@ export function startNativeEnrollment(state, user, input, now, pilot) {
   const { tier } = pilot;
   exact(input, ['runtimeClass', 'appVersion', 'policyVersion', 'deviceTarget'], 'enrollment');
   requireCondition(input.deviceTarget === undefined || (input.deviceTarget === physicalTarget
-    && pilot.physicalPreview && input.runtimeClass === 'phone_human'),
+    && pilot.physicalPreview && nativeClasses.includes(input.runtimeClass)),
   'This physical runtime target is unavailable', 'physical_preview_unavailable', 403);
   requireCondition(nativeClasses.includes(input.runtimeClass) && input.policyVersion === workProfilePolicy,
     'Unsupported runtime or work-profile policy');

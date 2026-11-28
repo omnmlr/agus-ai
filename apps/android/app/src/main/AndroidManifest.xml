@@ -2,9 +2,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <permission android:name="app.agus.companion.WORK_TEST" android:protectionLevel="signature" />
+    <uses-permission android:name="app.agus.companion.WORK_TEST" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <queries>
         <package android:name="com.solana.mobilewalletadapter.fakewallet" />
-        <package android:name="app.agus.runtime.preview" />
+        <package android:name="app.agus.preview.fixture" />
     </queries>
 
     <application
@@ -38,5 +48,25 @@
                 <data android:scheme="https" android:host="agusai.grindcity.app" android:pathPrefix="/invite/" />
             </intent-filter>
         </activity>
+        <activity android:name=".runtime.RuntimeActivity" android:exported="false" android:theme="@style/RuntimeLaunchTheme" />
+        <receiver android:name=".runtime.ProfileAdmin" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
+            </intent-filter>
+        </receiver>
+        <activity android:name=".runtime.ProfileProvisioning" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <intent-filter>
+                <action android:name="android.app.action.GET_PROVISIONING_MODE" />
+                <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".runtime.PackageResult" android:exported="false" />
+        <service android:name=".runtime.RuntimeWatchdog" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Enforce an attended isolated-mode assignment and provide an immediate stop action" />
+        </service>
     </application>
 </manifest>

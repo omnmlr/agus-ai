@@ -6,9 +6,12 @@ import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.Context;
+import android.content.pm.CrossProfileApps;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.SystemClock;
 import android.os.UserManager;
 import android.provider.Settings;
@@ -46,10 +49,31 @@ public class RuntimeActivity extends Activity {
     private boolean platformUi;
     private boolean fixtureUi;
 
+    private static boolean integrated() { return "app.agus.companion".equals(PreviewConfig.CONTROLLER); }
+
+    public static boolean ownsWorkProfile(Context context) { return ProfileAdmin.ownsProfile(context); }
+
+    public static boolean openWorkCopy(Activity activity) {
+        if (!integrated() || !knownProfile(activity)) return false;
+        var cross = activity.getSystemService(CrossProfileApps.class);
+        var profiles = cross == null ? java.util.List.<android.os.UserHandle>of() : cross.getTargetUserProfiles();
+        if (profiles.size() != 1) return false;
+        try {
+            cross.startMainActivity(new ComponentName(activity.getPackageName(), "app.agus.companion.MainActivity"), profiles.get(0));
+            return true;
+        } catch (RuntimeException blocked) { return false; }
+    }
+
+    private static boolean knownProfile(Context context) {
+        var users = context.getSystemService(UserManager.class);
+        return users != null && users.getUserProfiles().size() > 1
+            && context.getSharedPreferences("work_profile_setup", MODE_PRIVATE).getBoolean("provisioned", false);
+    }
+
     @Override public void onCreate(Bundle saved) {
         setTheme(R.style.RuntimeTheme);
         super.onCreate(saved);
-        getWindow().setDecorFitsSystemWindows(false);
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         render();
         if (ProfileAdmin.ownsProfile(this) && RuntimeState.live == null
@@ -65,7 +89,7 @@ public class RuntimeActivity extends Activity {
     private void render() {
         screenRoot = new LinearLayout(this);
         screenRoot.setOrientation(LinearLayout.VERTICAL);
-        screenRoot.setOnApplyWindowInsetsListener((view, insets) -> {
+        if (Build.VERSION.SDK_INT >= 30) screenRoot.setOnApplyWindowInsetsListener((view, insets) -> {
             var bounds = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
             view.setPadding(bounds.left, bounds.top, bounds.right, bounds.bottom);
             return insets;
@@ -84,7 +108,7 @@ public class RuntimeActivity extends Activity {
         brand.setContentDescription(getString(R.string.brand_name));
         brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
         layout.addView(brand, new LinearLayout.LayoutParams(dp(145), dp(33)));
-        TextView title = label(getString(R.string.runtime_preview));
+        TextView title = label(integrated() ? "Isolated mode" : getString(R.string.runtime_preview));
         title.setTextSize(28);
         title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         title.setAccessibilityHeading(true);
@@ -98,17 +122,27 @@ public class RuntimeActivity extends Activity {
                 label(deviceBlocker);
                 return;
             }
+            var users = getSystemService(UserManager.class);
+            if (integrated() && (users.isManagedProfile() || users.getUserProfiles().size() > 1)) {
+                label(knownProfile(this) ? "Open the briefcase-badged AGUS app under Work. Turn the Work profile on in Android if it is paused."
+                    : "Android already has a work profile or another private space. AGUS needs its own work profile. Use another compatible phone or contact the administrator of that profile.");
+                if (knownProfile(this)) button("Open Work copy of AGUS", () -> {
+                    if (!openWorkCopy(this)) status("Open the briefcase-badged AGUS app from Android’s Work tab.");
+                });
+                return;
+            }
             if (RuntimeState.physical()) {
-                label("Attended ARM64 preview for a reviewed offline test. Android will ask you to create a separate work profile.");
-                label("After setup, open the briefcase-badged Work Runtime from your Work apps.");
+                label("Android will ask you to create a separate work profile for reviewed tests.");
+                label(integrated() ? "After setup, open the briefcase-badged AGUS app from your Work apps."
+                    : "After setup, open the briefcase-badged Work Runtime from your Work apps.");
             } else {
                 label("Local test environment. Use a disposable device and credentials.");
             }
-            button("Set up test work profile", this::provision);
+            button(integrated() ? "Set up isolated mode" : "Set up test work profile", this::provision);
             return;
         }
         if (deviceBlocker != null) label(deviceBlocker);
-        if (RuntimeState.physical()) label("AGUS-managed work profile · Attended ARM64 preview");
+        if (RuntimeState.physical()) label("AGUS work profile · Approved tests only");
         if (RuntimeState.live != null) {
             var work = RuntimeState.live;
             label(work.stopped ? "Cleanup pending" : "Authorized test session");
@@ -140,9 +174,15 @@ public class RuntimeActivity extends Activity {
             }));
             return;
         }
+        if (PreviewConfig.MANIFEST_KEY.isEmpty()) {
+            label("Isolated mode is set up. Reviewed work requires the activated AGUS release.");
+            profileRemoval();
+            return;
+        }
         if (person == null) {
-            EditText email = input("Preview account email", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-            EditText password = input("Preview password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            if (integrated()) label("Sign in with the same AGUS account. Android keeps this sign-in separate from your personal profile.");
+            EditText email = input(integrated() ? "Account email" : "Preview account email", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            EditText password = input(integrated() ? "Password" : "Preview password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             button("Sign in to AGUS", () -> {
                 String account = email.getText().toString().trim();
                 String secret = password.getText().toString();
@@ -168,15 +208,18 @@ public class RuntimeActivity extends Activity {
             }
         } else {
             if (!RuntimeState.prefs(this).contains("installation")) {
-                button("Enroll this phone for human testing", () -> enroll("phone_human"));
-                if (!RuntimeState.physical()) {
-                    button("Enroll this phone for cooperative testing", () -> enroll("phone_cooperative"));
+                if (integrated()) {
+                    label("Check this work profile before taking approved app checks.");
+                    button("Qualify for reviewed app checks", () -> enroll("phone_cooperative"));
+                } else {
+                    button("Enroll this phone for human testing", () -> enroll("phone_human"));
+                    if (!RuntimeState.physical()) button("Enroll this phone for cooperative testing", () -> enroll("phone_cooperative"));
                 }
             } else {
-                label(RuntimeState.prefs(this).getString("runtimeClass", ""));
+                label(integrated() ? "Work profile enrolled" : RuntimeState.prefs(this).getString("runtimeClass", ""));
                 button("Enable stop notification", () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 12));
-                button("Open foreground window", this::openWindow);
-                button("Show my assignments", this::assignments);
+                button(integrated() ? "Make myself available" : "Open foreground window", this::openWindow);
+                button(integrated() ? "Find eligible assignments" : "Show my assignments", this::assignments);
                 button("Qualification exercise", this::qualification);
                 button("Campaign earnings", () -> run(() -> {
                     var earnings = PilotApi.request("GET", "/me/campaign-earnings", person, null).getJSONObject("earnings");
@@ -195,7 +238,11 @@ public class RuntimeActivity extends Activity {
                     .setNegativeButton("Back", null).setPositiveButton("Revoke", (dialog, which) -> revoke()).show());
             }
         }
-        button("Remove test work profile", () -> new AlertDialog.Builder(this).setTitle("Remove the entire test profile?")
+        profileRemoval();
+    }
+
+    private void profileRemoval() {
+        button(integrated() ? "Remove isolated mode" : "Remove test work profile", () -> new AlertDialog.Builder(this).setTitle("Remove the AGUS work profile?")
             .setMessage("Android removes the apps and data in this work profile.")
             .setNegativeButton("Back", null).setPositiveButton("Remove profile", (dialog, which) ->
                 getSystemService(DevicePolicyManager.class).wipeData(0)).show());
@@ -228,8 +275,12 @@ public class RuntimeActivity extends Activity {
             status("Android work-profile setup is unavailable.");
             return;
         }
-        startActivityForResult(new Intent(action).putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME,
-            ProfileAdmin.component(this)), PROVISION);
+        try {
+            startActivityForResult(new Intent(action).putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME,
+                ProfileAdmin.component(this)), PROVISION);
+        } catch (RuntimeException unavailable) {
+            status("Android could not start work-profile setup. Check for an existing profile, organization policy or an OS update.");
+        }
     }
 
     private void enroll(String kind) {
@@ -295,10 +346,26 @@ public class RuntimeActivity extends Activity {
     private void assignments() {
         run(() -> {
             if (windowId != null && windowEnd > SystemClock.elapsedRealtime()) RuntimeState.heartbeat(this, windowId, windowEnd);
-            var rows = PilotApi.request("GET", "/me/assignments", person, null).getJSONArray("assignments");
+            var received = PilotApi.request("GET", "/me/assignments", person, null).getJSONArray("assignments");
+            var rows = new JSONArray();
+            for (int index = 0; index < received.length(); index++) {
+                var item = received.getJSONObject(index);
+                if (!integrated() || !"open".equals(item.optString("state")) || eligibleHere(item)) rows.put(item);
+            }
             runOnUiThread(() -> assignmentList(rows));
             return rows.length() == 0 ? "No eligible assignments are available." : "Select an assignment to review its terms.";
         });
+    }
+
+    private boolean eligibleHere(JSONObject item) {
+        String installationId = RuntimeState.prefs(this).getString("installation", "");
+        var eligible = item.optJSONArray("eligibleInstallationIds");
+        if (!installationId.isEmpty() && eligible != null) {
+            for (int index = 0; index < eligible.length(); index++) {
+                if (installationId.equals(eligible.optString(index))) return true;
+            }
+        }
+        return false;
     }
 
     private void assignmentList(JSONArray rows) {
@@ -313,7 +380,7 @@ public class RuntimeActivity extends Activity {
                 if ("human_demonstration".equals(task.optString("kind"))) {
                     label("This task records the fixture’s named actions and relative times as structured evidence.");
                 }
-                label(task.optString("packageName") + "\n" + task.optString("buildSha256"));
+                if (!integrated()) label(task.optString("packageName") + "\n" + task.optString("buildSha256"));
                 JSONObject terms = item.optJSONObject("terms").optJSONObject("compensation");
                 if (terms == null) {
                     label(task.optInt("testUnits") + " nontransferable test units · structured evidence only");
@@ -322,12 +389,7 @@ public class RuntimeActivity extends Activity {
                     label(amount(terms.optString("amountAtoms"), network) + " " + asset(network) + " on acceptance. Partial after eligible interruption: "
                         + amount(terms.optString("partialAtoms"), network) + ". Verify your account wallet in Companion before accepting.");
                 }
-                String installationId = RuntimeState.prefs(this).getString("installation", "");
-                var eligible = item.optJSONArray("eligibleInstallationIds");
-                boolean canAccept = false;
-                if (eligible != null) for (int slot = 0; slot < eligible.length(); slot++) {
-                    if (installationId.equals(eligible.optString(slot))) canAccept = true;
-                }
+                boolean canAccept = eligibleHere(item);
                 if (!canAccept) label("Open a compatible foreground testing window to accept this assignment.");
                 if (canAccept) button("Accept reviewed assignment", () -> new AlertDialog.Builder(this).setTitle("Authorize this foreground test?")
                     .setMessage("Install only the reviewed fixture in this work profile. Android will ask for package approval.")
@@ -338,7 +400,10 @@ public class RuntimeActivity extends Activity {
                     return "Offer declined.";
                 }));
             } else if (java.util.List.of("awaiting_submission", "needs_revision").contains(item.optString("state"))) {
-                button("Prepare structured submission", () -> submission(item));
+                if (integrated() && "phone_cooperative".equals(task.optString("runtimeClass"))
+                    && "awaiting_submission".equals(item.optString("state"))) {
+                    button("Review and submit result", () -> submitCooperative(item));
+                } else button("Prepare structured submission", () -> submission(item));
             }
             var attempt = item.optJSONObject("attempt");
             if (attempt != null && item.optJSONObject("terms").optBoolean("trainingEligible")) {
@@ -366,6 +431,28 @@ public class RuntimeActivity extends Activity {
             if (dispute != null) label("Dispute " + dispute.optString("state") + " · " + dispute.optString("resolution", dispute.optString("reason")));
             if (item.optBoolean("disputeEligible")) button("Open compensation dispute", () -> dispute(item));
         }
+    }
+
+    private void submitCooperative(JSONObject item) {
+        JSONObject attempt = item.optJSONObject("attempt");
+        JSONObject evidence = attempt == null ? null : attempt.optJSONObject("evidence");
+        String evaluation = evidence == null ? "" : evidence.optString("evaluation");
+        if (!"passed".equals(evaluation) && !"failed".equals(evaluation)) {
+            status("A verified result is unavailable. Ask the assignment owner to review this run.");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Submit this result?")
+            .setMessage("The reviewed app check " + evaluation + ". AGUS will send only the structured outcome.")
+            .setNegativeButton("Back", null).setPositiveButton("Submit", (dialog, which) -> run(() -> {
+                PilotApi.request("POST", "/assignments/" + item.getString("id") + "/submissions", person, new JSONObject()
+                    .put("attemptId", attempt.getString("id")).put("expectedVersion", 0)
+                    .put("steps", new JSONArray().put("Opened the reviewed fixture and ran the approved check"))
+                    .put("expected", "The fixture accepts one advance and returns a ready state")
+                    .put("actual", "The signed app check " + evaluation).put("result", evaluation).put("category", "validation"));
+                mark("PERSON_SUBMISSION_SAVED");
+                runOnUiThread(this::assignments);
+                return "Result submitted.";
+            })).show();
     }
 
     private static String asset(JSONObject network) {
@@ -473,6 +560,17 @@ public class RuntimeActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == PROVISION && integrated()) {
+            if (result == RESULT_OK) {
+                getSharedPreferences("work_profile_setup", MODE_PRIVATE).edit().putBoolean("provisioned", true).apply();
+                render();
+                if (!openWorkCopy(this)) status("Setup finished. Open the briefcase-badged AGUS app from Android’s Work tab.");
+            } else {
+                render();
+                status("Setup did not finish. Retry after checking Android policy and any existing profile.");
+            }
+            return;
+        }
         if (code != FIXTURE) return;
         fixtureUi = false;
         var work = RuntimeState.live;

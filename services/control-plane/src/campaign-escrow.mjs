@@ -104,7 +104,7 @@ async function advanceTransfer({ edit, chain, quote, transfer, recipient, memo }
   const persisted = await edit((current, now) => {
     if (current.signature !== transfer.signature || !['submitted_or_unknown', 'needs_review'].includes(current.state)) return { current };
     if (observation.state === 'finalized') {
-      Object.assign(current, { state: 'finalized', receipt: observation.receipt });
+      Object.assign(current, { state: 'finalized', receipt: observation.receipt, finalizedAt: now });
       delete current.reason;
     } else if (observation.state === 'failed') {
       Object.assign(current, { state: 'needs_review', reason: 'finalized_failure' });

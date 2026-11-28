@@ -18,6 +18,12 @@ const hosted = tier === 'private-preview';
 const target = process.env.AGUS_NATIVE_DEVICE_TARGET ?? 'emulator';
 if (!['emulator', 'physical-arm64'].includes(target)) throw new Error('Unsupported Android device target');
 const physical = target === 'physical-arm64';
+const controller = process.env.AGUS_NATIVE_CONTROLLER ?? 'runtime';
+if (!['runtime', 'companion'].includes(controller) || (controller === 'companion' && (!hosted || !physical))) {
+  throw new Error('The integrated Companion fixture requires the hosted physical build and original Companion signing identity');
+}
+const controllerPackage = controller === 'companion' ? 'app.agus.companion' : 'app.agus.runtime.preview';
+const permission = controller === 'companion' ? 'app.agus.companion.WORK_TEST' : 'app.agus.runtime.preview.TEST';
 const fixture = 'app.agus.preview.fixture';
 const packages = [...new Set((process.env.AGUS_NATIVE_APPROVED_PACKAGES ??
   (physical ? fixture : fixture + ',org.example.agus.checklist')).split(','))];
@@ -44,10 +50,16 @@ const template = readFileSync(here + '/runtime/AndroidManifest.xml', 'utf8').rep
   'android:usesCleartextTraffic="' + !hosted + '"');
 writeFileSync(path + '/runtime-AndroidManifest.xml', template.replace('<!-- REVIEWED-WORKLOAD-PACKAGES -->',
   '<queries>' + packages.map(pkg => `<package android:name="${pkg}"/>`).join('') + '</queries>'));
+if (controller === 'companion') {
+  const fixtureManifest = readFileSync(here + '/fixture/AndroidManifest.xml', 'utf8');
+  writeFileSync(path + '/fixture-AndroidManifest.xml', fixtureManifest.replace('app.agus.runtime.preview.TEST', permission));
+}
 for (const [name, pkg] of [['runtime', 'app.agus.runtime.preview'], ['fixture', 'app.agus.preview.fixture'], ['partner', 'org.example.agus.checklist']]) {
   writeFileSync(path + '/' + name + '-PreviewConfig.java', 'package ' + pkg
     + '; final class PreviewConfig { static final String MANIFEST_KEY = "' + text + '"; '
     + 'static final String TIER = ' + JSON.stringify(tier) + '; '
+    + 'static final String CONTROLLER = ' + JSON.stringify(controllerPackage) + '; '
+    + 'static final String TEST_PERMISSION = ' + JSON.stringify(permission) + '; '
     + 'static final String DEVICE_TARGET = ' + JSON.stringify(target) + '; '
     + 'static final String ORIGIN = ' + JSON.stringify(hosted ? 'https://agusai.grindcity.app/api/v1'
       : (physical ? 'http://127.0.0.1:18765/api/v1' : 'http://10.0.2.2:18765/api/v1')) + '; '
@@ -73,6 +85,9 @@ build() {
   local manifest="$here/$name/AndroidManifest.xml" keystore="$out/preview.keystore"
   shift
   if [[ "$name" == runtime ]]; then manifest="$out/runtime-AndroidManifest.xml"; fi
+  if [[ "$name" == fixture && ${AGUS_NATIVE_CONTROLLER:-runtime} == companion ]]; then
+    manifest="$out/fixture-AndroidManifest.xml"
+  fi
   if [[ "$name" == partner ]]; then keystore="$out/partner.keystore"; fi
   mkdir -p "$target/classes" "$target/dex" "$target/generated"
   "$tools/aapt2" link -I "$jar" --manifest "$manifest" --java "$target/generated" --min-sdk-version 35 \
@@ -94,6 +109,11 @@ build() {
   fi
   "$tools/apksigner" verify "$out/$name.apk"
 }
+if [[ ${AGUS_NATIVE_CONTROLLER:-runtime} == companion ]]; then
+  build fixture
+  "$tools/apksigner" verify --print-certs "$out/fixture.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' > "$out/fixture-signer.txt"
+  exit 0
+fi
 "$tools/aapt2" compile --dir "$here/runtime/res" -o "$out/resources.zip"
 "$tools/aapt2" compile --dir "$here/../branding/res" -o "$out/brand-resources.zip"
 build runtime "$out/resources.zip" "$out/brand-resources.zip"

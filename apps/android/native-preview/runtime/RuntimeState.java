@@ -152,7 +152,7 @@ final class RuntimeState {
             || info.applicationInfo == null || (info.applicationInfo.flags & (ApplicationInfo.FLAG_DEBUGGABLE | ApplicationInfo.FLAG_ALLOW_BACKUP)) != 0
             || (info.requestedPermissions != null && info.requestedPermissions.length != 0)
             || info.activities == null || info.activities.length != 1 || !work.component.equals(info.activities[0].name) || !info.activities[0].exported
-            || !"app.agus.runtime.preview.TEST".equals(info.activities[0].permission)
+            || !PreviewConfig.TEST_PERMISSION.equals(info.activities[0].permission)
             || info.services != null || info.receivers != null || info.providers != null || info.instrumentation != null)
             throw new SecurityException("APK does not match the reviewed signer and offline workload policy");
     }
@@ -270,8 +270,9 @@ final class RuntimeState {
             if (!PreviewConfig.REVIEWED_PACKAGES.contains(packageName) || !id.equals(value.getString("leaseId")) ||
                 !PreviewConfig.TIER.equals(value.optString("tier", "development")) ||
                 !PreviewConfig.DEVICE_TARGET.equals(value.optString("deviceTarget", "emulator")) ||
-                (physical() && (!"human_test".equals(value.optString("taskKind"))
-                    || !"phone_human".equals(value.optString("runtimeClass")))) ||
+                (physical() && !(("phone_human".equals(value.optString("runtimeClass"))
+                    && "human_test".equals(value.optString("taskKind"))) || ("phone_cooperative".equals(value.optString("runtimeClass"))
+                    && "automated_test".equals(value.optString("taskKind"))))) ||
                 !prefs(context).getString("installation", "").equals(value.getString("audience")) ||
                 !prefs(context).getString("runtimeClass", "").equals(value.getString("runtimeClass"))) {
                 throw new SecurityException("Workload is bound to a different installation");

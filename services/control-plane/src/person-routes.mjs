@@ -1,3 +1,4 @@
+import { mobileAccountRoute } from './mobile-account.mjs';
 import {
   acceptInvitation, closeInvitation, declineMarketJob, deviceDiagnostics, expireInvitations, expireMarketplace,
   getOwnedDevice, listInvitations, marketJobs, newInvitation, replayInvitation, reserveMarketJob, reviewInvitation,
@@ -104,6 +105,11 @@ export async function handlePersonRoutes({ response, request, route, url, user, 
   }
 
   if (route[0] !== 'me') return false;
+  const mobile = await mobileAccountRoute({ route, method, request, url, user, execute });
+  if (mobile) {
+    send(response, mobile);
+    return true;
+  }
   const [, resource, id, operation] = route;
   if (resource === 'payout-wallet') {
     const withWallet = work => execute((state, now) => work(state, state.users[user.id], now));

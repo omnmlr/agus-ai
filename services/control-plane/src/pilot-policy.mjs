@@ -105,8 +105,10 @@ export function reviewedWorkload(pilot, build, publisherId) {
 }
 
 export function physicalAssignmentAllowed(pilot, task, build, publisherId) {
-  return pilot?.physicalPreview === true && task.runtimeClass === 'phone_human'
-    && task.kind === 'human_test' && task.abi === 'arm64-v8a' && task.scenario === 'app-launch'
+  const human = task.runtimeClass === 'phone_human' && task.kind === 'human_test';
+  const cooperative = task.runtimeClass === 'phone_cooperative' && task.kind === 'automated_test'
+    && task.actions?.join(',') === 'describe,advance,describe';
+  return pilot?.physicalPreview === true && (human || cooperative) && task.abi === 'arm64-v8a' && task.scenario === 'app-launch'
     && task.testUnits === 0 && task.stopTestUnits === 0 && !task.compensation && !task.trainingEligible
     && build?.packageName === 'app.agus.preview.fixture'
     && reviewedWorkload(pilot, build, publisherId)?.component === 'app.agus.preview.fixture.TestActivity';

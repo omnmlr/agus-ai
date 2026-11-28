@@ -2,8 +2,6 @@ package app.agus.companion;
 
 import android.net.Uri;
 import java.io.IOException;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.Objects;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -22,6 +20,7 @@ final class ProviderApi {
 
     Snapshot load(String sessionId, String deviceId, boolean marketplace, int payoutDays, boolean inbox) throws IOException, JSONException {
         JSONObject user = client.get("/auth/me").getJSONObject("user");
+        JSONArray phones = optionalArray("/me/phones", "phones");
         JSONArray devices = optionalArray(MY_DEVICES, "devices");
         JSONArray runs = optionalArray(MY_SESSIONS, "runs");
         JSONArray invitations = optionalArray(INVITATIONS, "invitations");
@@ -36,17 +35,11 @@ final class ProviderApi {
         if (!scope.isEmpty() && marketplace) {
             jobs = optionalArray(MARKETPLACE + "?deviceId=" + Uri.encode(scope), "jobs");
         }
-        if (!scope.isEmpty() && payoutDays > 0) {
-            LocalDate today = LocalDate.now(ZoneOffset.UTC);
-            String interval = payoutDays > 30 ? "month" : "day";
-            String path = "/me/earnings?deviceId=" + Uri.encode(scope)
-                + "&from=" + today.plusDays(1).minusDays(payoutDays) + "&to=" + today.plusDays(1) + "&bucket=" + interval;
+        if (payoutDays > 0) {
             try {
-                earnings = client.get(path).optJSONObject("earnings");
+                earnings = client.get("/me/account-earnings?days=" + payoutDays).getJSONObject("earnings");
             } catch (ApiClient.ApiError unavailable) {
-                if (unavailable.status != 404 && !unavailable.code.equals("payment_unavailable")) {
-                    throw unavailable;
-                }
+                if (unavailable.status != 404 && unavailable.status != 503) throw unavailable;
             }
         }
         if (payoutDays > 0) {
@@ -66,7 +59,7 @@ final class ProviderApi {
             run = client.get(path).getJSONObject("run");
             events = client.get(path + "/events").getJSONArray("events");
         }
-        return new Snapshot(user, devices, runs, invitations, run, events, scope, jobs, earnings, campaignEarnings, notifications);
+        return new Snapshot(user, phones, devices, runs, invitations, run, events, scope, jobs, earnings, campaignEarnings, notifications);
     }
 
     private JSONArray optionalArray(String route, String key) throws IOException, JSONException {
@@ -130,6 +123,7 @@ final class ProviderApi {
 
     static final class Snapshot {
         final JSONObject user;
+        final JSONArray phones;
         final JSONArray devices;
         final JSONArray runs;
         final JSONArray invitations;
@@ -141,9 +135,10 @@ final class ProviderApi {
         final JSONObject campaignEarnings;
         final JSONArray notifications;
 
-        Snapshot(JSONObject user, JSONArray devices, JSONArray runs, JSONArray invitations, JSONObject run, JSONArray events,
+        Snapshot(JSONObject user, JSONArray phones, JSONArray devices, JSONArray runs, JSONArray invitations, JSONObject run, JSONArray events,
             String deviceScope, JSONArray jobs, JSONObject earnings, JSONObject campaignEarnings, JSONArray notifications) {
             this.user = user;
+            this.phones = phones;
             this.devices = devices;
             this.runs = runs;
             this.invitations = invitations;
@@ -157,7 +152,7 @@ final class ProviderApi {
         }
 
         boolean sameAs(Snapshot other) {
-            return sameJson(user, other.user) && sameJson(devices, other.devices) && sameJson(runs, other.runs)
+            return sameJson(user, other.user) && sameJson(phones, other.phones) && sameJson(devices, other.devices) && sameJson(runs, other.runs)
                 && sameJson(invitations, other.invitations) && sameJson(run, other.run) && sameJson(events, other.events)
                 && deviceScope.equals(other.deviceScope) && sameJson(jobs, other.jobs) && sameJson(earnings, other.earnings)
                 && sameJson(campaignEarnings, other.campaignEarnings) && sameJson(notifications, other.notifications);

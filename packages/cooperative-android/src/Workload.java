@@ -31,7 +31,11 @@ public final class Workload {
 
     /** Call before accessing the app's reviewed test surface. */
     public static Workload authorize(Activity activity, String trustedKey) throws Exception {
-        if (!"app.agus.runtime.preview".equals(activity.getCallingPackage())
+        return authorize(activity, trustedKey, "app.agus.runtime.preview");
+    }
+
+    public static Workload authorize(Activity activity, String trustedKey, String controller) throws Exception {
+        if (!controller.equals(activity.getCallingPackage())
             || !activity.getSystemService(UserManager.class).isManagedProfile()) throw new SecurityException("Expected the work-profile controller");
         Workload workload = verify(new JSONObject(activity.getIntent().getStringExtra("manifest")), trustedKey);
         JSONObject build = workload.document.getJSONObject("build");

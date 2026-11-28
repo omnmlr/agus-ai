@@ -28,7 +28,7 @@ public class TestActivity extends Activity {
         super.onCreate(state);
         try {
             if (state != null) throw new SecurityException();
-            Workload workload = Workload.authorize(this, PreviewConfig.MANIFEST_KEY);
+            Workload workload = Workload.authorize(this, PreviewConfig.MANIFEST_KEY, PreviewConfig.CONTROLLER);
             var task = workload.document;
             deadline = getIntent().getLongExtra("deadline", 0);
             long remaining = deadline - SystemClock.elapsedRealtime();

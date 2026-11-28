@@ -8,6 +8,49 @@ if (signing.any { it } && !signing.every { it }) {
     throw new GradleException('Set all four AGUS Android release signing environment variables')
 }
 
+def manifestPinFile = providers.environmentVariable('AGUS_NATIVE_MANIFEST_PUBLIC_FILE')
+def runtimeSources = layout.buildDirectory.dir('generated/workRuntime')
+def sharedRuntime = file('../native-preview/runtime')
+def prepareWorkRuntime = tasks.register('prepareWorkRuntime') {
+    inputs.files(fileTree(sharedRuntime) { include '*.java' })
+    if (manifestPinFile.isPresent()) inputs.file(file(manifestPinFile.get()))
+    outputs.dir(runtimeSources)
+    doLast {
+        def destination = runtimeSources.get().asFile
+        delete(destination)
+        destination.mkdirs()
+        fileTree(sharedRuntime) { include '*.java' }.each { source ->
+            new File(destination, source.name).text = source.text.replace('package app.agus.runtime.preview;',
+                'package app.agus.companion.runtime;\n\nimport app.agus.companion.R;')
+        }
+        def pin = manifestPinFile.isPresent() ? file(manifestPinFile.get()).text.trim() : ''
+        if (manifestPinFile.isPresent()) {
+            try {
+                def key = java.security.KeyFactory.getInstance('EC').generatePublic(
+                    new java.security.spec.X509EncodedKeySpec(java.util.Base64.getDecoder().decode(pin)))
+                def p256 = java.security.AlgorithmParameters.getInstance('EC')
+                p256.init(new java.security.spec.ECGenParameterSpec('secp256r1'))
+                if (key.params.curve != p256.getParameterSpec(java.security.spec.ECParameterSpec).curve ||
+                    java.util.Base64.getEncoder().encodeToString(key.encoded) != pin) throw new IllegalArgumentException()
+            } catch (Exception invalid) {
+                throw new GradleException('Supply the existing operator P-256 manifest public key as canonical base64', invalid)
+            }
+        }
+        new File(destination, 'PreviewConfig.java').text = """package app.agus.companion.runtime;
+final class PreviewConfig {
+    static final String MANIFEST_KEY = "${pin}";
+    static final String TIER = "private-preview";
+    static final String DEVICE_TARGET = "physical-arm64";
+    static final String ORIGIN = "https://agusai.grindcity.app/api/v1";
+    static final String CONTROLLER = "app.agus.companion";
+    static final String TEST_PERMISSION = "app.agus.companion.WORK_TEST";
+    static final java.util.Set<String> REVIEWED_PACKAGES = java.util.Set.of("app.agus.preview.fixture");
+}
+"""
+    }
+}
+tasks.configureEach { if (name == 'preBuild') dependsOn(prepareWorkRuntime) }
+
 android {
     namespace 'app.agus.companion'
     compileSdk 35
@@ -16,8 +59,8 @@ android {
         applicationId 'app.agus.companion'
         minSdk 28
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
     }
 
     buildFeatures {
@@ -25,7 +68,9 @@ android {
     }
 
     sourceSets {
-        main.res.srcDir '../branding/res'
+        main.res.srcDirs '../branding/res', '../native-preview/runtime/res'
+        main.java.srcDir runtimeSources
+        main.java.srcDir '../../../packages/cooperative-android/src'
     }
 
     if (signing.every { it }) {

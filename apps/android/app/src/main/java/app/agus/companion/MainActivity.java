@@ -12,6 +12,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import app.agus.companion.runtime.RuntimeActivity;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -42,7 +43,7 @@ public final class MainActivity extends Activity {
     private static final long GOOGLE_ATTEMPT_MS = 10 * 60_000;
 
     enum Screen {
-        WELCOME, AUTH, ENROLLMENT, HOME, MY_DEVICE, ACTIVITY, JOB_DETAILS,
+        WELCOME, AUTH, ENROLLMENT, RUNNER_SETUP, HOME, MY_DEVICE, ACTIVITY, JOB_DETAILS,
         ACTIVE_SESSION, COMPLETED_SESSION, EARNINGS, PROFILE, INBOX;
 
         boolean isMainTab() {
@@ -115,6 +116,11 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle savedState) {
         setTheme(R.style.AppTheme);
         super.onCreate(savedState);
+        if (RuntimeActivity.ownsWorkProfile(this)) {
+            startActivity(new Intent(this, RuntimeActivity.class));
+            finish();
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
         }
@@ -216,6 +222,8 @@ public final class MainActivity extends Activity {
             googleGeneration++;
             authStorage.clear("google");
             navigate(Screen.WELCOME, null);
+        } else if (screen == Screen.RUNNER_SETUP) {
+            navigate(Screen.ENROLLMENT, null);
         } else if (screen == Screen.ENROLLMENT || screen == Screen.MY_DEVICE || screen == Screen.PROFILE || screen == Screen.INBOX) {
             navigate(mainTab, null);
         } else if (screen == Screen.JOB_DETAILS || screen == Screen.ACTIVE_SESSION || screen == Screen.COMPLETED_SESSION) {
@@ -943,8 +951,47 @@ public final class MainActivity extends Activity {
     }
 
     private String walletRoute() {
-        String device = snapshot == null ? "" : snapshot.deviceScope;
-        return device.isEmpty() ? "/me/payout-wallet" : ProviderApi.item(ProviderApi.MY_DEVICES, device) + "/payout-wallet";
+        return "/me/payout-wallet";
+    }
+
+    String currentPhoneId() {
+        String account = snapshot == null ? "" : string(snapshot.user, "id");
+        return getSharedPreferences("phone_registration", MODE_PRIVATE).getString(account, "");
+    }
+
+    void registerPhone(JSONObject specs) {
+        String account = snapshot == null ? "" : string(snapshot.user, "id");
+        if (account.isEmpty()) {
+            statusError("Wait for your account to load, then try again.");
+            return;
+        }
+        perform("Registering this phone…", api -> PhoneRegistration.register(this, api, account, specs), result -> {
+            getSharedPreferences("phone_registration", MODE_PRIVATE).edit().putString(account, string(result.optJSONObject("phone"), "id")).apply();
+            status("Phone registered.", false);
+        }, this::statusError, true);
+    }
+
+    void renamePhone(JSONObject phone) {
+        EditText name = new EditText(this);
+        name.setSingleLine();
+        name.setText(string(phone, "label"));
+        name.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(80) });
+        new AlertDialog.Builder(this).setTitle("Rename phone").setView(name).setNegativeButton("Back", null)
+            .setPositiveButton("Save", (dialog, which) -> perform("Saving phone name…",
+                api -> api.patch(ProviderApi.item("/me/phones", string(phone, "id")),
+                    new JSONObject().put("label", name.getText().toString().trim())), result -> {}, this::statusError, true)).show();
+    }
+
+    void unregisterPhone(JSONObject phone) {
+        String id = string(phone, "id");
+        new AlertDialog.Builder(this).setTitle("Unregister this phone?")
+            .setMessage("This removes the phone from your account. You can remove isolated mode separately in Android settings.")
+            .setNegativeButton("Back", null).setPositiveButton("Unregister", (dialog, which) ->
+                perform("Unregistering phone…", api -> api.delete(ProviderApi.item("/me/phones", id)), result -> {
+                    if (id.equals(currentPhoneId()) && snapshot != null) {
+                        getSharedPreferences("phone_registration", MODE_PRIVATE).edit().remove(string(snapshot.user, "id")).apply();
+                    }
+                }, this::statusError, true)).show();
     }
 
     boolean hasCurrentWallet() {
@@ -952,9 +999,7 @@ public final class MainActivity extends Activity {
     }
 
     void openWorkRuntime() {
-        Intent launch = getPackageManager().getLaunchIntentForPackage("app.agus.runtime.preview");
-        if (launch != null) startActivity(launch);
-        else statusError("Install the Work Runtime preview on a disposable test device to use phone-native testing.");
+        if (!RuntimeActivity.openWorkCopy(this)) startActivity(new Intent(this, RuntimeActivity.class));
     }
 
     void notificationPreferences() {

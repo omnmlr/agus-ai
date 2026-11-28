@@ -40,6 +40,7 @@ final class ProviderScreens {
             case WELCOME: welcome(content); break;
             case AUTH: auth(content); break;
             case ENROLLMENT: enrollment(content); break;
+            case RUNNER_SETUP: runnerSetup(content); break;
             case HOME: home(content); break;
             case MY_DEVICE: myDevice(content); break;
             case ACTIVITY: activity(content); break;
@@ -132,10 +133,67 @@ final class ProviderScreens {
     }
 
     private void enrollment(LinearLayout content) {
+        ui.hero(content, 112);
+        heading(content, "Set up this phone", "Register this phone to your AGUS account, then check whether it can take work.");
+        JSONObject registration = currentPhone();
+        JSONObject specs = null;
+        try { specs = PhoneRegistration.specifications(host); }
+        catch (org.json.JSONException | RuntimeException unavailable) {
+            detail(content, "Android could not read this phone's specifications.", false);
+        }
+        if (specs != null) {
+            LinearLayout card = ui.card(content);
+            phoneSpecs(card, specs);
+            JSONObject observed = specs;
+            if (registration == null) {
+                if (host.snapshot == null || host.snapshot.phones == null) {
+                    detail(content, "Phone registration is unavailable. Refresh your connection.", false);
+                } else {
+                    button(content, "Register this phone", R.id.open_enrollment, true, view -> host.registerPhone(observed));
+                }
+            } else {
+                detail(content, "Registered as " + string(registration, "label"), false);
+                button(content, "Update detected specifications", 0, false, view -> host.registerPhone(observed));
+            }
+        }
+        section(content, "Isolated mode");
+        detail(content, "AGUS uses an Android work profile. Reviewed tasks run in the Work copy of AGUS.", false);
+        button(content, registration == null ? "Check isolated mode compatibility" : "Set up or open isolated mode", 0, true,
+            view -> host.openWorkRuntime());
+        button(content, "My devices", R.id.open_my_device, false, view -> host.navigate(MainActivity.Screen.MY_DEVICE, null));
+        button(content, "Advanced runner setup", 0, false, view -> host.navigate(MainActivity.Screen.RUNNER_SETUP, null));
+    }
+
+    private JSONObject currentPhone() {
+        return host.snapshot == null ? null : ProviderApi.find(host.snapshot.phones, host.currentPhoneId());
+    }
+
+    private void phoneSpecs(LinearLayout card, JSONObject specs) {
+        named(card, "Manufacturer", specs, "manufacturer");
+        named(card, "Phone name", specs, "deviceName");
+        named(card, "Model", specs, "model");
+        named(card, "Android", specs, "androidVersion");
+        named(card, "Processor", specs, "processor");
+        named(card, "Architecture", specs, "architecture");
+        named(card, "CPU cores", specs, "cores");
+        named(card, "RAM (MiB)", specs, "ramMiB");
+        named(card, "Available storage (MiB)", specs, "availableMiB");
+        if (specs.has("batteryPercent")) detail(card, "Battery " + specs.optInt("batteryPercent") + "%"
+            + (specs.optBoolean("charging") ? " · charging" : ""), false);
+        named(card, "Network", specs, "network");
+        detail(card, specs.optBoolean("secureLock") ? "Secure screen lock enabled" : "Secure screen lock unavailable or off", false);
+        String profile = !specs.optBoolean("managedProfiles") ? "Android work profiles are unavailable"
+            : specs.optBoolean("existingProfile") ? "An Android profile already exists"
+            : specs.optBoolean("canCreateProfile") ? "Android can create a work profile"
+            : "Android or your organization currently blocks work-profile setup";
+        detail(card, profile, false);
+    }
+
+    private void runnerSetup(LinearLayout content) {
         JSONObject device = firstDevice();
         boolean connected = "online".equals(string(device, "connectivity"));
         ui.hero(content, 112);
-        heading(content, "Set up your device", "Pair an authorized test phone or emulator with the desktop runner.");
+        heading(content, "Advanced runner setup", "Pair an authorized test environment with a desktop runner.");
         LinearLayout steps = ui.card(content);
         step(steps, "1", "Choose a test environment", "Use a dedicated Android phone or controlled emulator.");
         step(steps, "2", "Authorize your desktop runner", "Connect only the device you intend to use and approve its USB debugging prompt.");
@@ -155,7 +213,7 @@ final class ProviderScreens {
                         host.pairing = result.optJSONObject("pairing");
                         host.render(true);
                         String code = string(host.pairing, "code");
-                        if (!code.isEmpty() && host.screen == MainActivity.Screen.ENROLLMENT) {
+                        if (!code.isEmpty() && host.screen == MainActivity.Screen.RUNNER_SETUP) {
                             new android.app.AlertDialog.Builder(host).setTitle("Pairing code")
                                 .setMessage(code + "\n\nExpires " + string(host.pairing, "expiresAt"))
                                 .setPositiveButton("Copy pairing code", (dialog, which) -> host.copySensitive("pairing code", code))
@@ -168,9 +226,7 @@ final class ProviderScreens {
         }
         button(content, "Runner setup guide", 0, false, view -> host.openPublicPage("/docs/quickstart"));
         button(content, "Set up later", 0, false, view -> host.navigate(MainActivity.Screen.HOME, null));
-        section(content, "Work Runtime preview");
-        detail(content, "Separate managed-profile testing for approved disposable environments.", false);
-        button(content, "Open Work Runtime", 0, false, view -> host.openWorkRuntime());
+
     }
 
     private void step(LinearLayout parent, String number, String label, String explanation) {
@@ -189,13 +245,13 @@ final class ProviderScreens {
 
     private void home(LinearLayout content) {
         JSONObject device = firstDevice();
+        JSONObject phone = currentPhone();
         JSONObject active = activeRun();
         String readiness = string(device, "readiness");
         String connection = string(device, "connectivity");
-        String headline = active != null ? ("queued".equals(string(active, "state")) ? "Session queued" : "Session in progress") : device == null
-            ? (host.snapshot == null ? "Checking your workspace" : "Set up your first device")
-            : "ready".equals(readiness) && "online".equals(connection) ? "Your device is ready"
-            : "online".equals(connection) ? "Your device needs attention" : "Your device is offline";
+        String headline = active != null ? ("queued".equals(string(active, "state")) ? "Session queued" : "Session in progress") : phone == null
+            ? (host.snapshot == null ? "Loading your account" : "Set up this phone")
+            : title(phone, "label", "This phone");
         LinearLayout intro = ui.card(content);
         var gradient = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
             new int[] {0xff25262d, 0xff151619, CompanionViews.PANEL});
@@ -204,8 +260,7 @@ final class ProviderScreens {
         LinearLayout lead = ui.row();
         LinearLayout copy = ui.column();
         title(copy, headline, 28, 0);
-        String message = device == null ? "Pair a test environment to start contributing." :
-            title(device, "label", "Dedicated device") + " · " + status(connection);
+        String message = phone == null ? "Register your phone to start contributing." : "Phone registered. Open isolated mode to find eligible work.";
         detail(copy, message, false);
         ui.weighted(lead, copy, 8);
         lead.addView(ui.brandImage(R.drawable.brand_mascot, true), new LinearLayout.LayoutParams(ui.dp(82), ui.dp(82)));
@@ -213,15 +268,20 @@ final class ProviderScreens {
         if (active != null) {
             button(intro, "Open current session", R.id.open_current_session, true, view -> host.openRun(active));
             stopAction(intro, active);
-        } else if (device == null && host.snapshot != null) {
-            button(intro, "Set up device", R.id.open_enrollment, true, view -> host.navigate(MainActivity.Screen.ENROLLMENT, null));
+        } else if (host.snapshot != null) {
+            button(intro, phone == null ? "Set up this phone" : "Open isolated mode", R.id.open_enrollment, true, view -> {
+                if (phone == null) host.navigate(MainActivity.Screen.ENROLLMENT, null);
+                else host.openWorkRuntime();
+            });
+            if (phone != null) button(intro, "My devices", R.id.open_my_device, false,
+                view -> host.navigate(MainActivity.Screen.MY_DEVICE, null));
         }
 
         LinearLayout chart = ui.card(content);
         ui.add(chart, ui.text("Settled earnings", 13, ACCENT, true), 0);
         JSONObject data = earningsData();
         ui.add(chart, ui.heading(data == null ? "—" : amount(data, data.optJSONObject("totals"), "settledAtoms"), 29), 2);
-        detail(chart, "Devnet test tokens · total last 30 days", false);
+        detail(chart, "Devnet test USDC · cumulative earnings", false);
         if (data != null) plot(chart, data, 7, false);
         chart.setOnClickListener(view -> host.navigate(MainActivity.Screen.EARNINGS, null));
         button(chart, "View earnings", R.id.home_earnings_chart, false, view -> host.navigate(MainActivity.Screen.EARNINGS, null));
@@ -276,7 +336,22 @@ final class ProviderScreens {
     }
 
     private void myDevice(LinearLayout content) {
-        heading(content, "My Device", "Manage your enrolled dedicated environments.");
+        heading(content, "My devices", "Manage registered phones and dedicated test environments.");
+        JSONArray phones = host.snapshot == null ? null : host.snapshot.phones;
+        if (phones == null || phones.length() == 0) {
+            detail(content, phones == null ? "Phone records are unavailable." : "No phones registered yet.", false);
+        }
+        forEach(phones, phone -> {
+            LinearLayout card = ui.card(content);
+            ui.add(card, ui.heading(title(phone, "label", "Android phone"), 20), 0);
+            if (string(phone, "id").equals(host.currentPhoneId())) detail(card, "This phone", false);
+            JSONObject specs = phone.optJSONObject("specifications");
+            if (specs != null) phoneSpecs(card, specs);
+            button(card, "Rename phone", 0, false, view -> host.renamePhone(phone));
+            button(card, "Unregister phone", 0, false, view -> host.unregisterPhone(phone));
+        });
+        button(content, "Set up this phone", R.id.open_enrollment, true, view -> host.navigate(MainActivity.Screen.ENROLLMENT, null));
+        section(content, "Advanced runner devices");
         JSONArray devices = devices();
         if (devices == null || devices.length() == 0) {
             detail(content, devices == null ? "Provider device data is unavailable." : "You have no paired devices.", false);
@@ -289,7 +364,7 @@ final class ProviderScreens {
         if (host.selectedId != null) {
             button(content, "All my devices", 0, false, view -> host.navigate(MainActivity.Screen.MY_DEVICE, null));
         }
-        button(content, "Enrollment", R.id.open_enrollment, false, view -> host.navigate(MainActivity.Screen.ENROLLMENT, null));
+        button(content, "Advanced runner setup", 0, false, view -> host.navigate(MainActivity.Screen.RUNNER_SETUP, null));
     }
 
     private void deviceCard(LinearLayout content, JSONObject device) {
@@ -703,10 +778,9 @@ final class ProviderScreens {
 
     private void earnings(LinearLayout content) {
         heading(content, "Earnings", "Devnet settlement history.");
-        scopedDevice(content);
         LinearLayout ranges = ui.row();
-        int[] days = { 7, 30, 365 };
-        String[] labels = { "7 days", "30 days", "12 months" };
+        int[] days = { 7, 30, 90 };
+        String[] labels = { "7 days", "30 days", "90 days" };
         for (int index = 0; index < days.length; index++) {
             int period = days[index];
             Button range = ui.button(labels[index], period == host.earningsDays, view -> host.chooseEarningsPeriod(period));
@@ -720,24 +794,23 @@ final class ProviderScreens {
         LinearLayout chart = ui.card(content);
         ui.add(chart, ui.heading("Earnings chart", 18), 0);
         if (data == null) {
-            detail(summary, "Provider payout totals are unavailable for this device.", false);
-            detail(chart, "No payout records are available for the chart.", false);
+            detail(summary, "Account earnings are loading or the service is unavailable.", false);
+            button(summary, "Refresh earnings", 0, false, view -> host.refresh(true));
         } else {
             JSONObject total = data.optJSONObject("totals");
             ui.add(summary, ui.heading(amount(data, total, "settledAtoms"), 32), 4);
-            detail(summary, "Devnet test tokens · " + string(data, "from") + " to " + endDate(data, "to"), false);
+            detail(summary, "Devnet test USDC · no monetary value", false);
             ui.rule(summary, 12);
             detail(summary, "Pending · " + amount(data, total, "pendingAtoms"), false);
-            detail(summary, "Failed · " + amount(data, total, "failedAtoms"), false);
+            detail(summary, "Completed work · " + data.optInt("completed"), false);
             detail(summary, "Needs review · " + amount(data, total, "needsReviewAtoms"), false);
-            named(summary, "Cluster", data, "cluster");
-            plot(chart, data, 31, true);
+            plot(chart, data, 90, true);
         }
         wallet(content);
         section(content, "Payout history");
         JSONArray payouts = data == null ? null : data.optJSONArray("jobs");
-        if (payouts == null || payouts.length() == 0) {
-            detail(content, "Unpaid private jobs appear in Activity. There are no payout records to display.", false);
+        if (data != null && (payouts == null || payouts.length() == 0)) {
+            detail(content, "No payouts in this period.", false);
         }
         forEach(payouts, payout -> {
             LinearLayout card = ui.card(content);
@@ -747,7 +820,7 @@ final class ProviderScreens {
             named(card, "Destination", payout, "destination");
             named(card, "Accepted", payout, "acceptedAt");
             String signature = string(payout, "signature");
-            if (!signature.isEmpty() && !string(payout, "explorerUrl").isEmpty() && string(data, "cluster").equals("devnet")) {
+            if (!signature.isEmpty() && string(data, "cluster").equals("devnet")) {
                 button(card, "Open Devnet Explorer", 0, false, view -> host.openDevnetExplorer(signature));
             }
         });
@@ -801,7 +874,7 @@ final class ProviderScreens {
         layout.topMargin = ui.dp(10);
         chart.addView(graph, layout);
         if (!interactive) {
-            detail(chart, "Settled per day · last seven UTC dates", false);
+            detail(chart, "Cumulative settled earnings · last seven UTC dates", false);
             return;
         }
         graph.select(selected[0]);
@@ -934,7 +1007,7 @@ final class ProviderScreens {
         if (host.walletStatus != null) detail(card, host.walletStatus, false);
         button(card, "Refresh verified wallet", 0, false, view -> host.loadWallet()).setEnabled(!host.walletInFlight);
         Button connect = button(card, host.walletInFlight ? "Waiting for wallet…" :
-            host.hasCurrentWallet() ? "Replace payout wallet" : "Verify test wallet",
+            host.hasCurrentWallet() ? "Replace payout wallet" : "Connect payout wallet",
             R.id.connect_test_wallet, false, view -> host.connectWallet());
         connect.setEnabled(!host.walletInFlight);
     }
