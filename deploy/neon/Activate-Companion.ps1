@@ -1,11 +1,11 @@
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][string]$FunctionZip,
-  [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$FunctionSha256,
-  [Parameter(Mandatory)][string]$CompanionApk,
+  [string]$FunctionZip,
+  [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$FunctionSha256,
+  [string]$CompanionApk,
   [string]$RollbackZip,
   [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$RollbackSha256,
-  [Parameter(Mandatory)][int]$ExpectedActiveDeployment,
+  [int]$ExpectedActiveDeployment,
   [string]$AndroidSdk = (Join-Path $env:LOCALAPPDATA 'Android/Sdk'),
   [string]$CredentialStore = (Join-Path $env:USERPROFILE '.agus-deployment/mobileinfra.encrypted'),
   [string]$ReviewedFixture,
@@ -13,15 +13,42 @@ param(
   [guid]$PublisherId,
   [guid]$ContributorId,
   [guid]$ReviewerId,
-  [ValidateSet('NeonPreview','PaidPreflight','PauseNeon','StartStockholm','VerifyPaid','StopStockholm','ResumeNeon')]
+  [ValidateSet('SignRelease','NeonPreview','PaidPreflight','PauseNeon','StartStockholm','VerifyPaid','StopStockholm','ResumeNeon')]
   [string]$Mode = 'NeonPreview',
   [ValidatePattern('^[a-zA-Z0-9_.-]+$')][string]$StockholmSshAlias,
   [ValidatePattern('^/[a-zA-Z0-9_/-]+$')][string]$StockholmReleaseDirectory,
   [ValidatePattern('^[a-f0-9]{40}$')][string]$ReleaseRevision,
+  [string]$UnsignedCompanion,
+  [string]$UnsignedReviewedFixture,
+  [string]$SignedOutputDirectory,
+  [string]$CompanionSigningStore,
   [switch]$Activate
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Mode -eq 'SignRelease') {
+  if (!$UnsignedCompanion -or !$UnsignedReviewedFixture -or !$ReleaseRevision -or !$SignedOutputDirectory) {
+    throw 'Provide both unsigned release files, their exact revision and a fresh output directory.'
+  }
+  $signer = @(
+    (Join-Path $PSScriptRoot 'scripts/android/Release-Companion.ps1'),
+    (Join-Path $PSScriptRoot '../../scripts/android/Release-Companion.ps1')
+  ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+  if (!$signer) { throw 'The Companion signing script is missing from the verified operator bundle.' }
+  $parameters = @{
+    UnsignedApk = $UnsignedCompanion
+    UnsignedReviewedFixture = $UnsignedReviewedFixture
+    SourceRevision = $ReleaseRevision
+    OutputDirectory = $SignedOutputDirectory
+    AndroidSdk = $AndroidSdk
+  }
+  if ($CompanionSigningStore) { $parameters.SigningStore = $CompanionSigningStore }
+  & $signer @parameters
+  return
+}
+if (!$FunctionZip -or !$FunctionSha256 -or !$CompanionApk -or $ExpectedActiveDeployment -lt 1) {
+  throw 'Provide the verified Function ZIP, signed Companion and current Neon deployment ID.'
+}
 $origin = 'https://agusai.grindcity.app'
 $package = 'app.agus.companion'
 $functionUrl = 'https://console.neon.tech/api/v2/projects/old-fog-27608369/branches/br-super-firefly-bgzy7s7x/functions/mobileinfra'

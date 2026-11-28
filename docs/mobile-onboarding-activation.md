@@ -12,10 +12,10 @@ Use the founder workstation and the existing Companion keystore. Keep the existi
 On the Windows founder workstation, dispatch [Mobile phone onboarding](https://github.com/omnmlr/agus-ai/actions/workflows/mobile-phone-onboarding.yml) at the release branch with the existing public SPKI in `manifest_public_b64`. Download the **agus-mobile-apks** artifact for that run, check its `SHA256SUMS.txt` and confirm `manifest.public.b64` matches the operator’s public key. Clone or update the same revision, then run its existing DPAPI release script:
 
 ```powershell
-.\scripts\android\Release-Companion.ps1 -OutputDirectory .\agus-signed-mobile `
-  -UnsignedApk .\agus-mobile-apks\agus-mobile-release-unsigned.apk `
+.\deploy\neon\Activate-Companion.ps1 -Mode SignRelease -SignedOutputDirectory .\agus-signed-mobile `
+  -UnsignedCompanion .\agus-mobile-apks\agus-mobile-release-unsigned.apk `
   -UnsignedReviewedFixture .\agus-mobile-apks\fixture-unsigned.apk `
-  -SourceRevision (Get-Content .\agus-mobile-apks\REVISION.txt)
+  -ReleaseRevision (Get-Content .\agus-mobile-apks\REVISION.txt)
 ```
 
 The script checks the approved Companion certificate and produces `agus-companion-release.apk`, `agus-reviewed-fixture.apk` and a release manifest with the exact reviewed digests. Give the founder only the Companion APK. On a workstation with the existing keystore already loaded in the environment, run the equivalent source build.
