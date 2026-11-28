@@ -78,6 +78,29 @@ else:
     "${compose[@]}" up --detach --wait --wait-timeout 100
     curl --fail --silent --show-error --max-time 8 http://127.0.0.1:4174/health |
       python3 -c 'import json,sys; state=json.load(sys.stdin); assert state == {"ok": True, "persistence": "postgres"}'
+    python3 -c '
+import json, re, sys, urllib.request
+
+try:
+    probe = json.load(sys.stdin)
+    if set(probe) != {"token", "publisherId"} or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", probe["token"]):
+        raise ValueError()
+    def read(route):
+        request = urllib.request.Request("http://127.0.0.1:4174/api/v1" + route,
+                                         headers={"Authorization": "Bearer " + probe["token"]})
+        with urllib.request.urlopen(request, timeout=8) as response:
+            return json.load(response)
+    if read("/auth/me")["user"]["id"] != probe["publisherId"]:
+        raise ValueError()
+    network = read("/campaigns")["fundingNetwork"]
+    if (network["cluster"], network["genesis"], network["mint"], network["decimals"]) != (
+        "devnet", "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", 6,
+    ):
+        raise ValueError()
+except (ValueError, KeyError, TypeError, OSError):
+    raise SystemExit("Existing publisher session or Devnet funding route failed on loopback. Keep the public route paused.")
+'
     ;;
   stop)
     "${compose[@]}" run --rm --no-deps -T api node --input-type=module - <<'JS'

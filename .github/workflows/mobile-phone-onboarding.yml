@@ -9,6 +9,10 @@ on:
         description: Existing operator P-256 SPKI public key for the founder-signed release
         type: string
         required: false
+      package_only:
+        description: Skip repeating the Android emulator run for an operator-only change
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,6 +66,7 @@ jobs:
         with:
           node-version: '24'
       - name: Verify phone setup and earnings on Android
+        if: ${{ !inputs.package_only }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/mobile-acceptance"

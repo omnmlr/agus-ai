@@ -349,8 +349,10 @@ try {
     Confirm-Maintenance $native.AbsoluteUri $true
     if ($Mode -eq 'StartStockholm') {
       Confirm-Maintenance $origin $true
-      Invoke-Stockholm 'start'
-      Write-Output 'Stockholm is healthy on loopback. Apply the reviewed AGUS vhost route and then run VerifyPaid.'
+      if (!$env:AGUS_DEMO_PUBLISHER_TOKEN) { throw 'Load the publisher session obtained on Neon before maintenance.' }
+      $publisherProbe = @{ token = $env:AGUS_DEMO_PUBLISHER_TOKEN; publisherId = $PublisherId.ToString() }
+      Invoke-Stockholm 'start' (ConvertTo-Json -InputObject $publisherProbe -Compress)
+      Write-Output 'Stockholm verified the existing publisher session and Devnet funding route on loopback. Apply the reviewed AGUS vhost route and then run VerifyPaid.'
     } elseif ($Mode -eq 'VerifyPaid') {
       $actual = @(Get-HostedState)
       if ($actual.Count -ne 1 -or $actual[0] -ne $fingerprint) { throw 'Stockholm returned an unexpected App Links certificate.' }
