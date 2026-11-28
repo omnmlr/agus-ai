@@ -59,6 +59,9 @@ test('reviewed paid ARM64 work requires finalized invite-only Devnet escrow and 
   pilot.config.pilot.reviewerIds.add(contributor.user.id);
   await as(publisher, 'POST', '/campaigns', draft, 400);
   pilot.config.pilot.reviewerIds.add(reviewer.user.id);
+  const outOfScope = await as(publisher, 'POST', '/campaigns',
+    { ...draft, tasks: [{ ...task, actions: ['advance'] }] }, 400);
+  assert.equal(outOfScope.error.code, 'physical_workload_unavailable');
   const { campaign } = await as(publisher, 'POST', '/campaigns', draft);
   const campaignPath = '/campaigns/' + campaign.id;
   await as(publisher, 'POST', campaignPath + '/launch', { expectedRevision: 1 }, 409);

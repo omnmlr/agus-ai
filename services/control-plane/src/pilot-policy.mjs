@@ -116,19 +116,24 @@ export function reviewedWorkload(pilot, build, publisherId) {
   return null;
 }
 
-export function physicalAssignmentAllowed(pilot, task, build, publisherId, campaign, assignment) {
+export function reviewedPhysicalWorkload(pilot, task, build, publisherId) {
   const human = task.runtimeClass === 'phone_human' && task.kind === 'human_test';
   const cooperative = task.runtimeClass === 'phone_cooperative' && task.kind === 'automated_test'
     && task.actions?.join(',') === 'describe,advance,describe';
-  const reviewed = pilot?.physicalPreview === true && (human || cooperative) && task.abi === 'arm64-v8a' && task.scenario === 'app-launch'
+  return pilot?.physicalPreview === true && (human || cooperative) && task.abi === 'arm64-v8a' && task.scenario === 'app-launch'
     && task.testUnits === 0 && task.stopTestUnits === 0 && !task.trainingEligible
     && build?.packageName === 'app.agus.preview.fixture'
     && reviewedWorkload(pilot, build, publisherId)?.component === 'app.agus.preview.fixture.TestActivity';
+}
+
+export function physicalAssignmentAllowed(pilot, task, build, publisherId, campaign, assignment) {
+  const reviewed = reviewedPhysicalWorkload(pilot, task, build, publisherId);
   if (!reviewed || !task.compensation) return reviewed;
   const quote = campaign?.escrow?.quote;
   const revision = campaign?.revisions[assignment?.campaignRevision - 1];
   const terms = assignment?.terms.compensation;
-  return pilot.physicalDevnet === true && cooperative && revision?.visibility === 'invited'
+  return pilot.physicalDevnet === true && task.runtimeClass === 'phone_cooperative'
+    && revision?.visibility === 'invited'
     && [...pilot.reviewerIds].some(id => id !== publisherId && !revision.contributorIds.includes(id))
     && Boolean(campaign.escrow.funding) && quote?.revisionSha256 === revision.sha256
     && isDevnetCampaignNetwork(quote.network) && isDevnetCampaignNetwork(terms?.network)

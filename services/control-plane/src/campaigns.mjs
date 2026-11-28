@@ -4,7 +4,10 @@ import { evidenceExpiresAt, purgeExpiredCampaignEvidence } from './campaign-rete
 import { createRun, getOwned, notice, publicRun, requestStop, terminal } from './domain.mjs';
 import { refreshLifecycles } from './person-routes.mjs';
 import { array, digest, requireCondition, stableJson, string } from './security.mjs';
-import { conflict, exact, integer, missing, nativeClasses, own, physicalAssignmentAllowed, physicalTarget, reviewedWorkload } from './pilot-policy.mjs';
+import {
+  conflict, exact, integer, missing, nativeClasses, own, physicalAssignmentAllowed, physicalTarget,
+  reviewedPhysicalWorkload, reviewedWorkload,
+} from './pilot-policy.mjs';
 import { expireNativeLease, publicInstallation, stopNativeLease } from './native-runtime.mjs';
 import { qualified } from './qualifications.mjs';
 import { expectedTransaction, SCENARIOS } from './verification.mjs';
@@ -96,10 +99,14 @@ function revision(state, user, input, config, now) {
     && contributorIds.every(id => typeof id === 'string' && own(state.users, id) && id !== user.id)
     && (visibility === 'invited' ? contributorIds.length > 0 : contributorIds.length === 0),
   'Supply distinct contributor account IDs for invited campaigns');
-  if (config.pilot?.physicalDevnet && tasks.some(task => task.abi === 'arm64-v8a' && task.compensation)) {
+  const paidArm64 = tasks.filter(task => task.abi === 'arm64-v8a' && task.compensation);
+  if (config.pilot?.physicalDevnet && paidArm64.length) {
     requireCondition(visibility === 'invited' && [...config.pilot.reviewerIds].some(id =>
       id !== user.id && !contributorIds.includes(id) && own(state.users, id)),
     'Paid ARM64 campaigns require invited contributors and a separate dispute reviewer', 'reviewer_required');
+    requireCondition(paidArm64.every(task => task.runtimeClass === 'phone_cooperative'
+      && reviewedPhysicalWorkload(config.pilot, task, own(state.builds, task.buildId), user.id)),
+    'Paid ARM64 work requires the exact reviewed offline cooperative fixture', 'physical_workload_unavailable');
   }
   const value = {
     visibility, contributorIds,

@@ -243,6 +243,9 @@ if ($Mode -ne 'NeonPreview') {
   if (!$preview.Count -or $ReviewerId -eq [guid]::Empty -or $ReviewerId -in @($PublisherId,$ContributorId)) {
     throw 'Paid launch requires reviewed APKs and three distinct accounts for the publisher, contributor and independent reviewer.'
   }
+  $packageLine = $badging | Where-Object { $_ -match "^package: name='app\.agus\.companion'" } | Select-Object -First 1
+  $versionCode = [regex]::Match($packageLine, "versionCode='(\d+)'").Groups[1].Value
+  if (!$versionCode -or [long]$versionCode -lt 3) { throw 'Paid launch requires the signed 0.3.0 Companion release or later.' }
   $preview.AGUS_PILOT_MEMBER_IDS = "$PublisherId,$ContributorId,$ReviewerId"
   $preview.AGUS_PILOT_REVIEWER_IDS = $ReviewerId.ToString()
   $preview.AGUS_NATIVE_PHYSICAL_DEVNET = '1'
@@ -333,7 +336,8 @@ try {
         try {
           if (!$response.IsSuccessStatusCode) { throw 'Publisher cannot access the hosted campaign API.' }
           $data = ConvertFrom-Json ($response.Content.ReadAsStringAsync().GetAwaiter().GetResult())
-          if ($data.fundingNetwork.cluster -ne 'devnet' -or $data.fundingNetwork.mint -ne '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU') {
+          if ($data.fundingNetwork.cluster -ne 'devnet' -or $data.fundingNetwork.mint -ne '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU' -or
+              $data.fundingNetwork.genesis -ne 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG' -or $data.fundingNetwork.decimals -ne 6) {
             throw 'The hosted campaign API has no approved Devnet USDC settlement route.'
           }
         } finally { $response.Dispose() }
