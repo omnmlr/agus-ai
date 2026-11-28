@@ -9,7 +9,16 @@ Use the founder workstation and the existing Companion keystore. Keep the existi
 - `AGUS_ANDROID_KEYSTORE_FILE`, `AGUS_ANDROID_KEY_ALIAS`, `AGUS_ANDROID_KEYSTORE_PASSWORD`, `AGUS_ANDROID_KEY_PASSWORD`
 - `AGUS_NATIVE_MANIFEST_PUBLIC_FILE` pointing to the existing manifest public key file
 
-From the checked-out release revision:
+On the Windows founder workstation, dispatch [Mobile phone onboarding](https://github.com/omnmlr/agus-ai/actions/workflows/mobile-phone-onboarding.yml) at the release branch with the existing public SPKI in `manifest_public_b64`. Download the **agus-mobile-apks** artifact for that run, check its `SHA256SUMS.txt` and confirm `manifest.public.b64` matches the operator’s public key. Clone or update the same revision, then run its existing DPAPI release script:
+
+```powershell
+.\scripts\android\Release-Companion.ps1 -OutputDirectory .\agus-signed-mobile `
+  -UnsignedApk .\agus-mobile-apks\agus-mobile-release-unsigned.apk `
+  -UnsignedReviewedFixture .\agus-mobile-apks\fixture-unsigned.apk `
+  -SourceRevision (Get-Content .\agus-mobile-apks\REVISION.txt)
+```
+
+The script checks the approved Companion certificate and produces `agus-companion-release.apk`, `agus-reviewed-fixture.apk` and a release manifest with the exact reviewed digests. Give the founder only the Companion APK. On a workstation with the existing keystore already loaded in the environment, the equivalent source build is:
 
 ```bash
 (cd apps/android && ./gradlew --no-daemon assembleRelease)
@@ -34,4 +43,4 @@ Both signer digests must match the existing Companion certificate. Distribute on
 4. Verify production Postgres health and sign in on the signed app. Register the phone, verify its specs, install the Work copy using Android’s on-screen approval, enable the stop notification and qualify for reviewed app checks. Make yourself available, accept the invited assignment and approve Android’s install confirmation. Start the check, remove the test app, confirm cleanup and submit the verified result. In the personal copy check **Earnings**. An unpaid result can count as completed work after the publisher accepts it. It creates no payout.
 5. If Android or the OEM blocks work profiles, phone registration, specifications, payout-wallet management and earnings remain available. Check the Android version, profile policy and whether a work or private profile already exists. Use a compatible Android 15+ ARM64 phone to test the isolated lane. Use **Remove isolated mode** in the Work copy or Android’s work profile settings to clear the profile. Roll back with the recorded bundle and bindings if the hosted rollout fails.
 
-Android emulator acceptance covers registration, device management, account earnings and unsupported-hardware messaging. Complete the ARM64 work-profile and assignment checks on the actual handset before announcing physical support.
+The Android emulator workflow checks registration, device management, account earnings, unsupported-hardware messaging and a separately compiled local work-profile fixture. The local test build stays in CI. Complete the ARM64 work-profile and assignment checks on the actual handset before announcing physical support.

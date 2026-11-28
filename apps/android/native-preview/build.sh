@@ -5,6 +5,11 @@ root="$(cd "$here/../../.." && pwd)"
 : "${ANDROID_HOME:?Use a disposable Android SDK with platform 35 and build-tools 35.0.0}"
 out="$(realpath -m "${1:?Pass a fresh disposable output directory}")"
 mkdir -p "$out"
+unsigned_fixture=${AGUS_NATIVE_UNSIGNED_FIXTURE:-0}
+if [[ "$unsigned_fixture" != 0 && ( "$unsigned_fixture" != 1 || ${AGUS_NATIVE_CONTROLLER:-runtime} != companion ) ]]; then
+  echo "Only the integrated reviewed fixture may be built unsigned." >&2
+  exit 1
+fi
 tools="$ANDROID_HOME/build-tools/35.0.0"
 jar="$ANDROID_HOME/platforms/android-35/android.jar"
 node --input-type=module - "$out" "$here" <<'JS'
@@ -73,7 +78,7 @@ if [[ ${AGUS_NATIVE_BUILD_TIER:-development} == development ]]; then
     keytool -genkeypair -keystore "$out/partner.keystore" -alias partner -storepass disposable -keypass disposable \
       -dname CN=Independent-Checklist-Preview -keyalg RSA -keysize 2048 -validity 30 -noprompt
   fi
-else
+elif [[ "$unsigned_fixture" == 0 ]]; then
   : "${AGUS_NATIVE_KEYSTORE_FILE:?Set the authorized runtime release keystore}"
   : "${AGUS_NATIVE_KEYSTORE_PASSWORD:?Set the runtime keystore password}"
   : "${AGUS_NATIVE_KEY_ALIAS:?Set the runtime key alias}"
@@ -101,6 +106,11 @@ build() {
   "$tools/d8" --min-api 35 --lib "$jar" --output "$target/dex" "${classes[@]}"
   zip -q -j "$target/base.apk" "$target/dex/classes.dex"
   "$tools/zipalign" -f 4 "$target/base.apk" "$target/aligned.apk"
+  if [[ "$unsigned_fixture" == 1 ]]; then
+    "$tools/zipalign" -c 4 "$target/aligned.apk"
+    cp "$target/aligned.apk" "$out/$name-unsigned.apk"
+    return
+  fi
   if [[ ${AGUS_NATIVE_BUILD_TIER:-development} == private-preview ]]; then
     "$tools/apksigner" sign --ks "$AGUS_NATIVE_KEYSTORE_FILE" --ks-key-alias "$AGUS_NATIVE_KEY_ALIAS" \
       --ks-pass env:AGUS_NATIVE_KEYSTORE_PASSWORD --key-pass env:AGUS_NATIVE_KEY_PASSWORD --out "$out/$name.apk" "$target/aligned.apk"
@@ -111,6 +121,7 @@ build() {
 }
 if [[ ${AGUS_NATIVE_CONTROLLER:-runtime} == companion ]]; then
   build fixture
+  if [[ "$unsigned_fixture" == 1 ]]; then exit 0; fi
   "$tools/apksigner" verify --print-certs "$out/fixture.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' > "$out/fixture-signer.txt"
   exit 0
 fi

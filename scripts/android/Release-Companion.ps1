@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(ParameterSetName='Build')][string]$UnsignedApk,
+    [Parameter(ParameterSetName='Build')][string]$UnsignedReviewedFixture,
     [Parameter(ParameterSetName='Build')][switch]$Offline,
     [Parameter(ParameterSetName='Build')][string]$SigningStore = (Join-Path $env:USERPROFILE '.agus-deployment/companion-release-2026-11-28.dpapi'),
     [Parameter(Mandatory,ParameterSetName='Package')][string]$SignedApk,
@@ -18,6 +19,8 @@ $tools = Join-Path $sdk 'build-tools/35.0.0'
 $out = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
 $apkOut = Join-Path $out 'agus-companion-release.apk'
 $manifestPath = Join-Path $out 'release-manifest.json'
+$fixtureOut = Join-Path $out 'agus-reviewed-fixture.apk'
+$fixtureSource = $null
 $sumsPath = Join-Path $out 'SHA256SUMS.txt'
 $zip = Join-Path $out 'agus-companion-release.zip'
 if (Test-Path -LiteralPath $manifestPath) { throw 'Use a fresh release output directory.' }
@@ -56,10 +59,22 @@ if ($PSCmdlet.ParameterSetName -eq 'Build') {
         }
         $unsigned = Join-Path $project 'app/build/outputs/apk/release/app-release-unsigned.apk'
     }
+    if ($UnsignedReviewedFixture) {
+        if (!$UnsignedApk) { throw 'Use the matched unsigned Companion and fixture from the same pinned CI artifact.' }
+        $fixtureSource = (Resolve-Path -LiteralPath $UnsignedReviewedFixture).Path
+        if (Test-Path -LiteralPath $fixtureOut) { throw 'The reviewed fixture output already exists.' }
+        $fixtureInfo = @(Invoke-CompanionTool (Join-Path $tools 'aapt2.exe') @('dump','badging',$fixtureSource))
+        if (!($fixtureInfo -match "^package: name='app\.agus\.preview\.fixture'") -or
+            ($fixtureInfo -match '^uses-permission|^application-debuggable')) {
+            throw 'Expected the reviewed permissionless AGUS fixture.'
+        }
+        Invoke-CompanionTool (Join-Path $tools 'zipalign.exe') @('-c','4',$fixtureSource)
+    }
     Invoke-CompanionTool (Join-Path $tools 'zipalign.exe') @('-c','4',$unsigned)
     $scratch = (New-Item -ItemType Directory (Join-Path $env:TEMP ('agus-sign-' + [Guid]::NewGuid().ToString('N')))).FullName
     $keyFile = Join-Path $scratch 'companion.p12'
     $candidate = Join-Path $scratch 'signed.apk'
+    $fixtureCandidate = Join-Path $scratch 'fixture.apk'
     $passwordName = 'AGUS_LOCAL_COMPANION_STORE_PASSWORD'
     $oldPassword = [Environment]::GetEnvironmentVariable($passwordName,'Process')
     try {
@@ -78,11 +93,22 @@ if ($PSCmdlet.ParameterSetName -eq 'Build') {
         Invoke-CompanionTool (Join-Path $tools 'apksigner.bat') @('sign','--v4-signing-enabled','false',
             '--ks',$keyFile,'--ks-key-alias','agus-companion','--ks-pass',"env:$passwordName",
             '--key-pass',"env:$passwordName",'--out',$candidate,$unsigned)
-        $null = Get-VerifiedCompanionApk $candidate $sdk
+        $appProof = Get-VerifiedCompanionApk $candidate $sdk
+        if ($fixtureSource) {
+            Invoke-CompanionTool (Join-Path $tools 'apksigner.bat') @('sign','--v4-signing-enabled','false',
+                '--ks',$keyFile,'--ks-key-alias','agus-companion','--ks-pass',"env:$passwordName",
+                '--key-pass',"env:$passwordName",'--out',$fixtureCandidate,$fixtureSource)
+            $fixtureSigners = @(Invoke-CompanionTool (Join-Path $tools 'apksigner.bat') @('verify','--print-certs',$fixtureCandidate) |
+                Where-Object { $_ -match '^Signer #[0-9]+ certificate SHA-256 digest: [a-fA-F0-9]{64}$' })
+            if ($fixtureSigners.Count -ne 1 -or ($fixtureSigners[0] -split ': ')[-1] -ne $appProof.certificateSha256) {
+                throw 'The reviewed fixture signer differs from the Companion certificate.'
+            }
+            [IO.File]::Copy($fixtureCandidate,$fixtureOut,$false)
+        }
         [IO.File]::Copy($candidate,$apkOut,$false)
     } finally {
         [Environment]::SetEnvironmentVariable($passwordName,$oldPassword,'Process')
-        foreach ($file in $keyFile,$candidate) { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } }
+        foreach ($file in $keyFile,$candidate,$fixtureCandidate) { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } }
         [IO.Directory]::Delete($scratch)
     }
 } else {
@@ -100,9 +126,19 @@ $manifest = [ordered]@{
     certificateSha256 = $proof.certificateSha256
     sha256 = $proof.sha256
 }
+$files = @($apkOut,$manifestPath,$sumsPath)
+$sums = @("$($proof.sha256)  $($manifest.apk)")
+if ($fixtureSource) {
+    $fixtureDigest = (Get-FileHash -LiteralPath $fixtureOut -Algorithm SHA256).Hash.ToLowerInvariant()
+    $fixtureName = [IO.Path]::GetFileName($fixtureOut)
+    $manifest.reviewedFixture = [ordered]@{ apk = $fixtureName; sha256 = $fixtureDigest; signerSha256 = $proof.certificateSha256;
+        packageName = 'app.agus.preview.fixture'; component = '.TestActivity' }
+    $sums += "$fixtureDigest  $fixtureName"
+    $files += $fixtureOut
+}
 $manifest | ConvertTo-Json | Set-Content -Encoding ASCII -LiteralPath $manifestPath
-"$($proof.sha256)  $($manifest.apk)" | Set-Content -Encoding ASCII -LiteralPath $sumsPath
-Compress-Archive -LiteralPath $apkOut,$manifestPath,$sumsPath -DestinationPath $zip
+$sums | Set-Content -Encoding ASCII -LiteralPath $sumsPath
+Compress-Archive -LiteralPath $files -DestinationPath $zip
 $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$zipHash  $([IO.Path]::GetFileName($zip))" | Set-Content -Encoding ASCII -LiteralPath ($zip + '.sha256')
 [pscustomobject]@{ apk = $apkOut; archive = $zip; sha256 = $zipHash }

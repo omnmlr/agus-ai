@@ -313,3 +313,52 @@ test('physical ARM64 pilot gates offers and grants and completes submission or e
   await pilot.request('POST', path + '/cleanup', { credential: lease.credential,
     body: leaseProof(runtime, lease, 'cleanup', { packageAbsent: true, installRestricted: true }) });
 });
+
+test('physical cooperative preview admits the fixed offline action contract only', async t => {
+  const { pilot, developer, first, as } = await setup(t, { env: { AGUS_NATIVE_PHYSICAL_PREVIEW: '1' } });
+  const runtime = await enroll(pilot, first, 'phone_cooperative', 'physical-arm64');
+  const installation = '/runtime/installations/' + runtime.id;
+  await pilot.request('POST', installation + '/heartbeat', {
+    credential: runtime.credential, body: heartbeat(runtime, 1, { ...safePolicy, abi: 'arm64-v8a' }),
+  });
+  const { project } = await as(developer, 'POST', '/projects', { name: 'Cooperative ARM64 fixture' }, 201);
+  const { build } = await as(developer, 'POST', '/builds', {
+    name: 'Permissionless fixture', projectId: project.id, packageName: review.packageName,
+    sha256: review.sha256, apkBase64: apk.toString('base64'),
+  }, 201);
+  const approved = { title: 'Approved Android check', instructions: 'Run the reviewed app check.',
+    kind: 'automated_test', buildId: build.id, runtimeClass: 'phone_cooperative', abi: 'arm64-v8a', count: 1,
+    actions: ['describe', 'advance', 'describe'] };
+  const { campaign } = await as(developer, 'POST', '/campaigns', {
+    projectId: project.id, title: 'ARM64 cooperative scope', objective: 'Limit execution to a reviewed fixed plan.',
+    deadlineAt: pilot.clock.now + 3_600_000, budgetTestUnits: 0, visibility: 'invited', contributorIds: [first.user.id],
+    tasks: [approved, { ...approved, title: 'Outside approved action plan', actions: ['advance'] }],
+  });
+  await as(developer, 'POST', '/campaigns/' + campaign.id + '/launch', { expectedRevision: 1 });
+  const { assignments } = await as(first, 'GET', '/me/assignments');
+  const valid = assignments.find(item => item.task.title === approved.title);
+  const invalid = assignments.find(item => item.task.title === 'Outside approved action plan');
+  assert.deepEqual(valid.eligibleInstallationIds, [runtime.id]);
+  assert.deepEqual(invalid.eligibleInstallationIds, []);
+  const { assignment } = await as(first, 'POST', '/me/assignments/' + valid.id + '/accept',
+    { installationId: runtime.id, consent: true, termsDigest: valid.termsDigest });
+  const { lease } = await pilot.request('POST', installation + '/claim',
+    { credential: runtime.credential, body: { assignmentId: valid.id } });
+  const manifest = JSON.parse(Buffer.from(lease.manifest.payload, 'base64'));
+  assert.equal(manifest.deviceTarget, 'physical-arm64');
+  assert.deepEqual(manifest.actions, approved.actions);
+  const path = '/runtime/leases/' + lease.id;
+  const { report } = await pilot.request('POST', path + '/report', {
+    credential: lease.credential, body: leaseProof(runtime, lease, 'report', { outcome: 'completed', observations: [
+      { action: 'describe', result: 'ready' }, { action: 'advance', result: 'advanced' }, { action: 'describe', result: 'ready' },
+    ] }),
+  });
+  assert.equal(report.evaluation, 'passed');
+  await pilot.request('POST', path + '/cleanup', { credential: lease.credential,
+    body: leaseProof(runtime, lease, 'cleanup', { packageAbsent: true, installRestricted: true }) });
+  const result = await as(first, 'POST', '/assignments/' + valid.id + '/submissions', {
+    attemptId: assignment.attempt.id, expectedVersion: 0, steps: ['Ran the reviewed app check'],
+    expected: 'Ready', actual: 'Ready', result: 'passed', category: 'validation',
+  });
+  assert.equal(result.assignment.state, 'submitted');
+});
