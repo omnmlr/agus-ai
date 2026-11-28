@@ -8,6 +8,10 @@ param(
   [Parameter(Mandatory)][int]$ExpectedActiveDeployment,
   [string]$AndroidSdk = (Join-Path $env:LOCALAPPDATA 'Android/Sdk'),
   [string]$CredentialStore = (Join-Path $env:USERPROFILE '.agus-deployment/mobileinfra.encrypted'),
+  [string]$ReviewedFixture,
+  [string]$ManifestPublicFile,
+  [guid]$PublisherId,
+  [guid]$ContributorId,
   [switch]$Activate
 )
 
@@ -147,6 +151,67 @@ $badging = & (Join-Path $tools 'aapt2.exe') dump badging $apk
 if ($LASTEXITCODE -ne 0 -or !($badging -match "^package: name='app\.agus\.companion'") -or ($badging -match '^application-debuggable')) {
   throw 'Expected the non-debuggable AGUS Companion APK.'
 }
+$preview = @{}
+if ($ReviewedFixture -or $ManifestPublicFile -or $PublisherId -ne [guid]::Empty -or $ContributorId -ne [guid]::Empty) {
+  if (!$ReviewedFixture -or !$ManifestPublicFile -or $PublisherId -eq [guid]::Empty -or
+      $ContributorId -eq [guid]::Empty -or $ContributorId -eq $PublisherId) {
+    throw 'Private preview requires the signed fixture, the public manifest pin and two distinct AGUS account IDs.'
+  }
+  $fixture = (Get-Item -LiteralPath $ReviewedFixture).FullName
+  $fixtureCert = @(& (Join-Path $tools 'apksigner.bat') verify --print-certs $fixture |
+    Where-Object { $_ -match '^Signer #\d+ certificate SHA-256 digest: [a-fA-F0-9]{64}$' })
+  if ($LASTEXITCODE -ne 0 -or $fixtureCert.Count -ne 1 -or $fixtureCert[0] -ne $cert[0]) {
+    throw 'The reviewed fixture must verify with the same signer as Companion.'
+  }
+  $fixtureInfo = & (Join-Path $tools 'aapt2.exe') dump badging $fixture
+  if ($LASTEXITCODE -ne 0 -or !($fixtureInfo -match "^package: name='app\.agus\.preview\.fixture'") -or
+      ($fixtureInfo -match '^uses-permission|^application-debuggable')) {
+    throw 'Expected the non-debuggable, permissionless AGUS workload fixture.'
+  }
+  $fixtureManifest = & (Join-Path $tools 'aapt2.exe') dump xmltree --file AndroidManifest.xml $fixture
+  if ($LASTEXITCODE -ne 0 -or !($fixtureManifest -match ':name\(0x01010003\)="\.TestActivity"') -or
+      !($fixtureManifest -match ':permission\(0x01010006\)="app\.agus\.companion\.WORK_TEST"')) {
+    throw 'The reviewed activity must retain the Companion signature-permission gate.'
+  }
+  $pin = (Get-Content -Raw -LiteralPath $ManifestPublicFile).Trim()
+  @'
+import { createPrivateKey, createPublicKey } from 'node:crypto';
+try {
+  const key = createPrivateKey({ key: Buffer.from(process.env.AGUS_NATIVE_MANIFEST_PKCS8 ?? '', 'base64'),
+    format: 'der', type: 'pkcs8' });
+  const spki = createPublicKey(key).export({ type: 'spki', format: 'der' }).toString('base64');
+  if (key.asymmetricKeyDetails?.namedCurve !== 'prime256v1' || spki !== process.argv[2]) process.exit(1);
+} catch { process.exit(1); }
+'@ | & node --input-type=module - $pin
+  if ($LASTEXITCODE -ne 0) { throw 'The operator manifest key does not match the approved P-256 public pin.' }
+  $apkArchive = [IO.Compression.ZipFile]::OpenRead($apk)
+  try {
+    $match = $false
+    foreach ($entry in ($apkArchive.Entries | Where-Object Name -Match '^classes(\d+)?\.dex$')) {
+      $dex = $entry.Open()
+      $bytes = [IO.MemoryStream]::new()
+      try {
+        $dex.CopyTo($bytes)
+        if ([Text.Encoding]::ASCII.GetString($bytes.ToArray()).Contains($pin)) { $match = $true; break }
+      } finally { $bytes.Dispose(); $dex.Dispose() }
+    }
+    if (!$match) { throw 'Companion does not contain the approved workload signing pin.' }
+  } finally { $apkArchive.Dispose() }
+  $entry = @{
+    sha256 = (Get-FileHash -LiteralPath $fixture).Hash.ToLowerInvariant()
+    signerSha256 = $hex.ToLowerInvariant()
+    packageName = 'app.agus.preview.fixture'
+    component = '.TestActivity'
+    publisherId = $PublisherId.ToString()
+  }
+  $preview = @{
+    AGUS_PRODUCT_PILOT = 'private-preview'
+    AGUS_NATIVE_PHYSICAL_PREVIEW = '1'
+    AGUS_PILOT_MEMBER_IDS = "$PublisherId,$ContributorId"
+    AGUS_NATIVE_MANIFEST_PKCS8 = $env:AGUS_NATIVE_MANIFEST_PKCS8
+    AGUS_NATIVE_REVIEWED_BUILDS = ConvertTo-Json -InputObject @($entry) -Compress
+  }
+}
 if (!$Activate) {
   Write-Output "Local preflight passed. Companion certificate $fingerprint. Expected rollback deployment $ExpectedActiveDeployment."
   return
@@ -175,6 +240,9 @@ try {
   if ($retained -contains 'AGUS_CAMPAIGN_SETTLEMENT_CLUSTER' -or $retained -contains 'AGUS_CAMPAIGN_SETTLEMENT_AUTOMATIC') {
     throw 'Existing campaign settlement settings require a separate reviewed cutover.'
   }
+  if (@($preview.Keys | Where-Object { $retained -contains $_ }).Count) {
+    throw 'Private preview bindings already exist. Use a separately reviewed update that preserves them.'
+  }
   $previousCert = @(Get-HostedState)
   if ($previousCert.Count -gt 1 -or ($retained -contains 'AGUS_ANDROID_CERT_SHA256' -and $previousCert.Count -ne 1)) {
     throw 'Existing App Links settings cannot be reconstructed from the live response.'
@@ -184,6 +252,7 @@ try {
     AGUS_SETTLEMENT_ENABLED = '0'
     AGUS_CAMPAIGN_SETTLEMENT_AUTOMATIC = '0'
   }
+  foreach ($name in $preview.Keys) { $desired[$name] = $preview[$name] }
   $id = Publish-Function $bundle $desired
   Write-Output "Neon accepted deployment $id."
   try {
@@ -198,6 +267,7 @@ try {
     }
     $desired.AGUS_ANDROID_CERT_SHA256 = if ($previousCert.Count) { $previousCert[0] } else { '' }
     $desired.AGUS_CAMPAIGN_SETTLEMENT_AUTOMATIC = ''
+    foreach ($name in $preview.Keys) { $desired[$name] = '' }
     $rollbackId = Publish-Function $rollback $desired
     Wait-Deployment $rollbackId $retained
     $restored = @(Get-HostedState)

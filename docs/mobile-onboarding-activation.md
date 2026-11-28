@@ -43,4 +43,30 @@ Both signer digests must match the existing Companion certificate. Distribute on
 4. Verify production Postgres health and sign in on the signed app. Register the phone, verify its specs, install the Work copy using Android’s on-screen approval, enable the stop notification and qualify for reviewed app checks. Make yourself available, accept the invited assignment and approve Android’s install confirmation. Start the check, remove the test app, confirm cleanup and submit the verified result. In the personal copy check **Earnings**. An unpaid result can count as completed work after the publisher accepts it. It creates no payout.
 5. If Android or the OEM blocks work profiles, phone registration, specifications, payout-wallet management and earnings remain available. Check the Android version, profile policy and whether a work or private profile already exists. Use a compatible Android 15+ ARM64 phone to test the isolated lane. If the older standalone AGUS Runtime owns an existing profile, finish its cleanup and remove that AGUS profile from the older Work app before setting up the new profile. Use **Remove isolated mode** in the Work copy or Android’s work profile settings to clear the profile. Roll back with the recorded bundle and bindings if the hosted rollout fails.
 
+On Windows, load the existing `AGUS_NATIVE_MANIFEST_PKCS8` secret into the operator PowerShell process. If using the existing Neon CLI login, set `NEON_API_KEY` in the same process from the authorized session. Run this preflight with the actual values from the operator records. The publisher and contributor must use separate accounts on the hosted control plane.
+
+```powershell
+$preview = @{
+  FunctionZip = $candidateZip
+  FunctionSha256 = $verifiedCandidateSha256
+  CompanionApk = $signedCompanionApk
+  RollbackZip = $activeDeploymentZip
+  RollbackSha256 = $verifiedRollbackSha256
+  ExpectedActiveDeployment = $activeDeploymentId
+  ReviewedFixture = $signedFixtureApk
+  ManifestPublicFile = $operatorPublicPinFile
+  PublisherId = $publisherId
+  ContributorId = $contributorId
+}
+.\deploy\neon\Activate-Companion.ps1 @preview
+# With the live deployment and rollback bundle confirmed
+.\deploy\neon\Activate-Companion.ps1 @preview -Activate
+```
+
+The activation script checks both APK signatures, the fixture activity permission, and the APK and server manifest pins. It preserves hosted bindings and clears the new preview bindings during rollback. Use the signed fixture itself for the publisher upload.
+
+## Paid Devnet acceptance
+
+Record the successful attended ARM64 run, cleanup, and accepted publisher review before enabling any paid physical lane. Payment requires both a physical assignment rule scoped to the reviewed fixture and a Devnet settlement service configured for the campaign’s funding quote and independent transaction verification. Keep the Neon settlement bindings disabled. The existing Stockholm settlement override runs with the mounted operator keypair and requires an approved API cutover for funded campaign routes. Verify that cutover and the historical financial service separately before enabling the worker.
+
 The Android emulator workflow checks registration, device management, account earnings, unsupported-hardware messaging and a separately compiled local work-profile fixture. The local test build stays in CI. Complete the ARM64 work-profile and assignment checks on the actual handset before announcing physical support.
