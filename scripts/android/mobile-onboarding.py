@@ -40,7 +40,7 @@ def run():
         ui.fill(ident("auth_" + field), value)
     ui.tap(ident("auth_sign_in"))
     ui.tap(ident("open_enrollment"))
-    expect("Manufacturer")
+    expect("Model")
     expect("Architecture")
     capture("phone-specifications")
     ui.tap("Register this phone")

@@ -131,7 +131,7 @@ $sums = @("$($proof.sha256)  $($manifest.apk)")
 if ($fixtureSource) {
     $fixtureDigest = (Get-FileHash -LiteralPath $fixtureOut -Algorithm SHA256).Hash.ToLowerInvariant()
     $fixtureName = [IO.Path]::GetFileName($fixtureOut)
-    $manifest.reviewedFixture = [ordered]@{ apk = $fixtureName; sha256 = $fixtureDigest; signerSha256 = $proof.certificateSha256;
+    $manifest['reviewedFixture'] = [ordered]@{ apk = $fixtureName; sha256 = $fixtureDigest; signerSha256 = $proof.certificateSha256;
         packageName = 'app.agus.preview.fixture'; component = '.TestActivity' }
     $sums += "$fixtureDigest  $fixtureName"
     $files += $fixtureOut

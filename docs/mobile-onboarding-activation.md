@@ -4,7 +4,7 @@ The production APK keeps package `app.agus.companion` and uses the existing AGUS
 
 ## Sign the release and the reviewed fixture
 
-Use the founder workstation and the existing Companion keystore. Keep the existing P-256 workload signer and use its canonical base64 SPKI public key. Set these environment variables from the approved stores:
+Use the founder workstation and the existing Companion keystore. Keep the existing P-256 workload signer and use its canonical base64 SPKI public key. Set the following environment variables from the approved stores.
 
 - `AGUS_ANDROID_KEYSTORE_FILE`, `AGUS_ANDROID_KEY_ALIAS`, `AGUS_ANDROID_KEYSTORE_PASSWORD`, `AGUS_ANDROID_KEY_PASSWORD`
 - `AGUS_NATIVE_MANIFEST_PUBLIC_FILE` pointing to the existing manifest public key file
@@ -18,7 +18,7 @@ On the Windows founder workstation, dispatch [Mobile phone onboarding](https://g
   -SourceRevision (Get-Content .\agus-mobile-apks\REVISION.txt)
 ```
 
-The script checks the approved Companion certificate and produces `agus-companion-release.apk`, `agus-reviewed-fixture.apk` and a release manifest with the exact reviewed digests. Give the founder only the Companion APK. On a workstation with the existing keystore already loaded in the environment, the equivalent source build is:
+The script checks the approved Companion certificate and produces `agus-companion-release.apk`, `agus-reviewed-fixture.apk` and a release manifest with the exact reviewed digests. Give the founder only the Companion APK. On a workstation with the existing keystore already loaded in the environment, run the equivalent source build.
 
 ```bash
 (cd apps/android && ./gradlew --no-daemon assembleRelease)
