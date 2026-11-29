@@ -1,5 +1,7 @@
 # Research and integration decisions
 
+[Full research dossier](docs/research/README.md) · [Product vision](VISION.md) · [Product requirements](PRD.md)
+
 The source branch investigated Phone Harness, Droidrun alternatives, Maestro and Appium-style automation, managed device farms, Seeker-specific testing, and Solana's testing stack. Device control is widely available. A release runner becomes useful when it consistently joins compatibility, exact wallet assertions, repeatable environment conditions and evidence consumers can verify. [Pinned upstream research](docs/mobile-test/RESEARCH.md)
 
 | Integration | Present decision |

@@ -10,6 +10,10 @@
 
 [Live Website](https://agusai.grindcity.app) · [Developer Console](https://agusai.grindcity.app/console.html) · [Download Android App](https://github.com/omnmlr/agus-ai/releases/download/v0.5.0-hackathon/AGUS-AI-Final.apk)
 
+**Explore the repository**
+
+[Research dossier](docs/research/README.md) · [Product vision](VISION.md) · [Devnet evidence](docs/devnet-evidence.md) · [Code and setup guide](docs/README.md)
+
 ## How it started
 
 Before this hackathon, I was building an AI-powered financial agent on Solana. I wanted to create an assistant capable of understanding a user's finances, managing multiple wallets, automating repetitive financial operations and executing authorized transactions through natural conversations.
