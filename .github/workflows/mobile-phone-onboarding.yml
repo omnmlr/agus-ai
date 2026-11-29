@@ -224,7 +224,7 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/solana.tar.bz2"
           curl -fsSL https://release.anza.xyz/v4.4.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2 -o "$archive"
-          printf '2ed4453587404600cefbcc0a9dd263a8e6dd90d8c5ada41d568bd1ee4a8a508f  %s\n' "$archive" | sha256sum --check
+          printf '165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b  %s\n' "$archive" | sha256sum --check
           tar -xjf "$archive" -C "$RUNNER_TEMP"
           export PATH="$RUNNER_TEMP/solana-release/bin:$PATH"
           export SOLANA_PLATFORM_TOOLS_DIR="$RUNNER_TEMP/solana-platform-tools"
