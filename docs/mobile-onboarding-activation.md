@@ -37,7 +37,7 @@ Both signer digests must match the existing Companion certificate. Distribute on
 
 ## Activate the integrated paid release
 
-Use the APK and Stockholm host artifacts from the same release revision. The paid release is Companion version 0.3.0 and version code 3. The earlier signed 0.2.0 APK is a preview. Dispatch the release build with the existing public SPKI and run the signing step above with the protected production Companion certificate. Sign both the APK and the new reviewed fixture. The fixture goes to the publisher for upload.
+Use the APK and Stockholm host artifacts from the same release revision. The final sprint release is Companion version 0.5.0 and version code 5. Dispatch the release build with the existing public SPKI and run the signing step above with the protected production Companion certificate. Sign both the APK and the new reviewed fixture. The fixture goes to the publisher for upload.
 
 The production origin stays `https://agusai.grindcity.app`. The existing Stockholm AGUS stack runs the production API and its single reconciliation worker while the Neon Function is in API maintenance. The mobile release uses the existing database, Google and Resend settings, payout identities and edge. The Stockholm operator reuses the approved AGUS vhost and signer. The financial application stays on its own route and Compose project.
 

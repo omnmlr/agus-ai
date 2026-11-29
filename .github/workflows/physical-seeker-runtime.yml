@@ -76,6 +76,7 @@ jobs:
           npm ci --prefix services/settlement --no-audit --no-fund
           npm ci --prefix services/attestation --no-audit --no-fund
           npm ci --prefix deploy/neon --no-audit --no-fund
+          npm ci --prefix apps/web --no-audit --no-fund
           npm test --prefix services/control-plane
           npm test --prefix deploy/neon
           bash deploy/neon/verify-local.sh

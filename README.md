@@ -1,6 +1,18 @@
 # AGUS AI
 
-Dedicated Android execution, Solana wallet assurance and measurable agent evaluation for application teams. The platform connects an exact APK, device lease, wallet outcome and independently checked chain result to a runner-signed execution report.
+AGUS AI helps Solana application teams pay qualified contributors to run reviewed Android tests and return verifiable results. Developers upload a build, define test requirements and fund a campaign with Devnet USDC. Contributors use the native AGUS Companion to qualify a device, accept scoped work, run the reviewed APK in a managed Android work profile and receive approved compensation directly in their verified Solana wallet.
+
+[Live AGUS website](https://agusai.grindcity.app/) · [Hackathon release, evidence and setup](docs/final-hackathon-sprint.md)
+
+## Architecture
+
+- **Developer console.** Creates projects and coverage campaigns, calculates the prize pool and assignment rewards in exact token units, prepares a quote-bound funding transaction, and shows review, payout and refund state.
+- **Native Android Companion.** Uses the official Solana Mobile `kotlin-compose-minimal` scaffold, Kotlin and Java. Mobile Wallet Adapter handles Devnet wallet authorization and message signing. The runtime checks the reviewed APK and requires consent, an emergency stop and verified cleanup. [Template provenance](apps/android/TEMPLATE.md)
+- **Control plane and settlement.** The existing deployment uses persistent Postgres, signed runtime evidence, a pinned Devnet USDC mint and finalized funding and payout reconciliation. [Architecture](ARCHITECTURE.md) · [Devnet and SAS evidence](docs/phase-2-3/evidence/devnet-2026-11-28/README.md)
+- **AGUS receipt program.** Anchor Rust stores immutable campaign, APK and execution evidence commitments and prevents duplicate entitlements. The operator client reads funded campaigns and verified receipts from the control plane. The compiled ID is `77G4CozaFaWCkbsXdKJon4W7VKae4JrYFrvafoPvhSyV`. Its Devnet deployment is pending. [Rust source](programs/agus-receipts/src/lib.rs) · [IDL](programs/agus-receipts/idl.json) · [Integration client](services/settlement/publish-receipts.mjs)
+- **Pollar funding.** The optional Solana Devnet integration uses the verified developer’s external wallet to authorize the exact AGUS funding transaction. A live Pollar payment through this build still requires an approved Solana test application and finalized acceptance evidence. [Pollar setup](docs/final-hackathon-sprint.md#pollar-and-exact-campaign-funding)
+
+Download the Android review APK from the [release workflow](https://github.com/omnmlr/agus-ai/actions/workflows/mobile-phone-onboarding.yml). Install the debug review APK only on a disposable emulator or test phone. The production APK is published at the [AGUS download endpoint](https://agusai.grindcity.app/downloads/agus.apk) after founder signing and activation. The attended ARM64 paid release requires physical acceptance.
 
 ## Start here
 
