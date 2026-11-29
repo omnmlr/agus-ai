@@ -1,6 +1,6 @@
 # Frontend integration contract
 
-Use the [generated OpenAPI model](packages/developer-client/openapi.json) and [typed session client](packages/developer-client/src/typed.d.mts) for person-facing routes. Use the [control-plane API reference](services/control-plane/API.md) for provider-runner routes, exact status codes and report payloads. The reference web and Android interfaces are integration surfaces. The final visual system follows `UIUX_HANDOFF.md` and `DESIGN_TOKENS.json` (founder-provided November 26 handoff, reviewed).
+Use the [generated OpenAPI model](packages/developer-client/openapi.json) and [typed session client](packages/developer-client/src/typed.d.mts) for person-facing routes. Use the [control-plane API reference](services/control-plane/API.md) for provider-runner routes, exact status codes and report payloads. The reference web and Android interfaces are integration surfaces. The checked-in [web design system](docs/web-design/design-system.md) documents the web visual system. See the [release status](docs/public-hackathon-release.md) for hosted authentication and acceptance.
 
 ## Integrate now
 
@@ -35,7 +35,7 @@ Exactly three tabs persist as top-level destinations **Home**, **Activity**, and
 | Screen and root test ID | Data and actions | State examples |
 | --- | --- | --- |
 | Welcome · `screen-welcome` | Explain dedicated-device participation, continue to Auth, open web Developer Portal. | First visit, alternate developer entry. |
-| Auth · `screen-auth` | Google and email code in the final companion when configured. Password sign-in is limited to the reference integration preview. Preserve a pending invitation through the verified login flow. | Invited registration, expired/wrong code, provider unavailable, session expired. |
+| Auth · `screen-auth` | Google and email code in the Companion. The hosted release retained its existing authentication bindings. Password sign-in is limited to the reference integration preview. Preserve a pending invitation through the verified login flow. | Invited registration, expired/wrong code, provider unavailable, session expired. |
 | Enrollment · `screen-enrollment` | Create expiring pairing code, show desktop runner setup and poll owned device records until first heartbeat. | Code issued, expired, device unseen, measured, revoked. |
 | Home · `screen-home` | Tappable earnings chart, effective readiness and participation, today’s contributions, current session or helpful empty state. | Available, offline, active lease, no earnings. |
 | My Device · `screen-my-device` | Capability readings with provenance, diagnostics, rename/revoke and private share overflow. | Missing measurement, stale heartbeat, unavailable tool, pending share. |
@@ -103,9 +103,9 @@ A signed runner receipt can include `execution.planner="gemini"`, `modelId` and 
 
 Use `GET /api/v1/runs/:id/training-consent` as either run participant. `PUT` grants and `DELETE` withdraws that participant’s separate training permission. The response is `{consent:{developer: timestamp|null,provider: timestamp|null}}`. `GET /api/v1/runs/:id/training-export` is developer-only and requires both grants, plus an existing signed trajectory collected with workload consent. The `agus.training-trajectory.v1` JSON contains relative timestamps, action types and outcomes, allowlisted phases, selection provenance and source receipt digests. It excludes screenshots, raw observations, free-text logs, wallet credentials and account identifiers. Withdrawal blocks future exports. Previously downloaded copies remain subject to the recipient’s retention obligations. Treat `training_unavailable` as an unavailable feature and `training_consent_required` as an incomplete or withdrawn grant.
 
-## Phase 2 and 3 local product preview
+## Campaign and native enrollment reference
 
-Use the [functional handoff](docs/phase-2-3/frontend.md) for campaign authoring and review, native enrollment, assignment submission, evidence, earnings, and purpose-specific consent. The original visual files were unavailable during this work. The historical Chisom handoff and this contract remain the functional reference. Compare release claims against [the final functionality matrix](docs/phase-2-3/functionality-matrix.md).
+Use the [functional handoff](docs/phase-2-3/frontend.md) for campaign authoring and review, native enrollment, assignment submission, evidence, earnings, and purpose-specific consent. See the [Phase 2–3 functionality matrix](docs/phase-2-3/functionality-matrix.md) for historical preview coverage and the [release status](docs/public-hackathon-release.md) for current acceptance.
 
 ## Private phone campaigns and test settlement
 

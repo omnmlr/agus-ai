@@ -1,5 +1,7 @@
 # AGUS AI hackathon release
 
+See the [published release status](public-hackathon-release.md) and [finalized Devnet transactions](devnet-evidence.md).
+
 The sprint branch is `release/final-hackathon-sprint`. It starts at `573c8f3`, the public release candidate that contains the integrated website and the attended ARM64 groundwork. Release artifacts carry their source revision and SHA-256 manifests.
 
 ## Build and verify the integrated revision
@@ -87,7 +89,7 @@ To regenerate the IDL, run `anchor idl build -o idl.json` from `programs/agus-re
 
 ## Pollar and exact campaign funding
 
-Set `AGUS_POLLAR_PUBLISHABLE_KEY` in the protected Stockholm runtime environment to the approved Solana-enabled `pub_testnet_` key. Allowlist the existing AGUS HTTPS origin in the Pollar application. Use the developer’s verified external Devnet wallet with SOL for fees and the same six-decimal Devnet USDC mint already pinned by AGUS. On the campaign’s funding panel, select **Fund with Pollar**. Sign in with Solana and approve the exact quoted transfer. Pollar’s external wallet SDK signs the serialized message. The AGUS API verifies the signature and unchanged instruction bytes, broadcasts the signed transaction on the pinned cluster and reconciles finality using the existing escrow checks.
+The founder configured the test application and its publishable key in the Stockholm runtime. A finalized payment through the hosted release remains unverified. For reproducing the integration, set `AGUS_POLLAR_PUBLISHABLE_KEY` in the protected Stockholm runtime environment to the approved Solana-enabled `pub_testnet_` key. Allowlist the existing AGUS HTTPS origin in the Pollar application. Use the developer’s verified external Devnet wallet with SOL for fees and the same six-decimal Devnet USDC mint already pinned by AGUS. On the campaign’s funding panel, select **Fund with Pollar**. Sign in with Solana and approve the exact quoted transfer. Pollar’s external wallet SDK signs the serialized message. The AGUS API verifies the signature and unchanged instruction bytes, broadcasts the signed transaction on the pinned cluster and reconciles finality using the existing escrow checks.
 
 The direct browser wallet path uses the same transaction and verification. The current integration supports external wallet authorization. Embedded AGUS Pocket requires a separately verified Solana Devnet recovery, balance and authorized-transfer flow. Direct payouts go to the wallet pinned at assignment acceptance. [Pollar SDK](https://github.com/pollar-xyz/pollar) · [Solana wallet adapter](https://github.com/pollar-xyz/pollar/tree/main/packages/solana-wallet-standard-adapter)
 

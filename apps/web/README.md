@@ -2,7 +2,7 @@
 
 The public site is served at `/`. The developer console is served at `/console.html`. Product illustrations on the public site explain the workflow. Console inventory, runs, evidence, and payment data are read from the control plane.
 
-See the [web platform handoff](../../docs/web-design/handoff.md) for launch settings, verification, and approved deployment steps.
+See the [public release status](../../docs/public-hackathon-release.md), [deployment runbook](../../DEPLOYMENT.md) and [historical web platform handoff](../../docs/web-design/handoff.md).
 
 ## Local development
 
@@ -18,6 +18,7 @@ AGUS_LOCAL_DATA_DIR="$(mktemp -d)" \
 In another terminal, start the same-origin web proxy and run the web checks.
 
 ```bash
+npm ci --prefix apps/web
 CONTROL_PLANE_ORIGIN=http://127.0.0.1:8080 npm --prefix apps/web run dev
 npm --prefix apps/web test
 npm --prefix apps/web run build

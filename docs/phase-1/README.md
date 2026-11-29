@@ -1,5 +1,7 @@
 # Phase 1 engineering decision
 
+> Historical development record. See the [archive index](../history/README.md) and [current release status](../public-hackathon-release.md).
+
 **Baseline** [`7a2ece4`](https://github.com/omnmlr/agus-ai/commit/7a2ece43d60732c4d2b2a054d0997515f90e302d) was `main` when the investigation began. The work is scoped to architecture, sources, and a disposable experiment. The passing Android 15 lab supports a bounded development architecture. The personal-device pilot requires separate hardware, policy and security acceptance. [Passing emulator workflow](https://github.com/omnmlr/agus-ai/actions/runs/45981236275)
 
 ## ADR 1 — Use a foreground managed profile and cooperating test builds

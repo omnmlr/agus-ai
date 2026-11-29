@@ -1,5 +1,7 @@
 # Implementation plan
 
+> Historical record from the earlier development phases. See the [current release status](docs/public-hackathon-release.md) and [documentation index](docs/README.md).
+
 | Date in Lagos | Delivery gate |
 | --- | --- |
 | November 26 | Verify repositories, migrate the mobile-test history and evidence, restore standalone tests, publish product scope and frontend contract, and establish control-plane and provider boundaries. |

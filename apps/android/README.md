@@ -1,10 +1,10 @@
 # Android provider companion
 
-The native Companion uses the provider API from `services/control-plane` and defaults to the AGUS HTTPS workspace. The developer portal opens in the browser. See the [review APK and physical acceptance guide](../../docs/phase-2-3/companion-hackathon-review.md).
+The native Companion uses the provider API from `services/control-plane` and defaults to the AGUS HTTPS workspace. The developer portal opens in the browser. See the [signed release and Fake Wallet verification](../../docs/public-hackathon-release.md#android-release), [scaffold provenance](TEMPLATE.md) and [physical acceptance checklist](../../docs/physical-seeker-acceptance.md).
 
 ## Build and install
 
-Use JDK 17 or 21, Android SDK Platform 35, Android SDK Build Tools 35.0.0 and Platform Tools. The app targets Android 15 and requires Android 9 or newer.
+Use JDK 21, Android SDK Platform 35, Android SDK Build Tools 35.0.0 and Platform Tools. The app targets Android 15 and requires Android 9 or newer.
 
 From `apps/android` run:
 
@@ -18,7 +18,7 @@ The Windows equivalent uses `gradlew.bat` and `adb.exe`. The APK package is `app
 
 The Companion and Work Runtime share launcher and splash resources in `branding/res`. `python apps/android/branding/render.py` regenerates the Android artwork from `apps/web/public/assets` using Inkscape and Pillow. The APK builds use the checked-in resources directly.
 
-Run the control plane, web portal and desktop runner using the root setup. In a debug build, open **Use a password or test server** to enter a local control-plane origin. The release build uses the AGUS HTTPS workspace. Use HTTPS for shared preview or deployment. With the API's default port 8080, use `http://10.0.2.2:8080` from a local emulator. For a USB development device, use `adb -s DEVICE_SERIAL reverse tcp:8080 tcp:8080` and enter `http://127.0.0.1:8080`. Reverse the separate web port if you need a local developer portal on the same phone. Debug cleartext support is restricted to emulator and local ADB reverse addresses.
+Run the control plane, web portal and desktop runner using the [local setup index](../../docs/README.md#local-setup). In a debug build, open **Use a password or test server** to enter a local control-plane origin. The release build uses the AGUS HTTPS workspace. Use HTTPS for shared preview or deployment. With the API's default port 8080, use `http://10.0.2.2:8080` from a local emulator. For a USB development device, use `adb -s DEVICE_SERIAL reverse tcp:8080 tcp:8080` and enter `http://127.0.0.1:8080`. Reverse the separate web port if you need a local developer portal on the same phone. Debug cleartext support is restricted to emulator and local ADB reverse addresses.
 
 ## Primary screens
 

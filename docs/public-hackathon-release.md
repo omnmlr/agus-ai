@@ -1,34 +1,19 @@
-# AGUS public hackathon release
+# AGUS AI public hackathon release
 
-Judges can download AGUS at `https://agusai.grindcity.app/downloads/agus.apk` after activation. An ordinary account can register a phone, inspect its capabilities, link a wallet and view earnings. On the supported Android emulator, the same account can consent to a managed work profile and run the reviewed offline demonstration. The app removes the fixture before submitting the verified result. The demonstration pays zero and requires no reviewer. Funded campaign publishing and disputes retain separate permissions.
+| Surface | Release status |
+| --- | --- |
+| Website and console | The [landing page](https://agusai.grindcity.app) and [developer console](https://agusai.grindcity.app/console.html) are public. Neon deployment 11 completed with existing authentication bindings and the reviewed public-demo workload configuration. |
+| Android | The signed APK is published. Fake Wallet acceptance passed. Attended physical Seeker execution remains unverified. |
+| Solana Devnet | The Rust receipt program is executable. Controlled acceptance recorded finalized funding, contributor payouts, a dispute award, a refund, campaign initialization, receipt registration and SAS attestations. See [transactions and provenance](devnet-evidence.md). |
+| Hosted automatic settlement | Stockholm images are staged. Operator installation and live cutover remain pending. |
+| Pollar | The payment SDK is implemented. The founder configured the test application's publishable key in the Stockholm runtime. Finalized hosted payment acceptance remains pending. |
 
-## Sign and activate on the owner workstation
+## Android release
 
-Extract `agus-mobile-apks` and `agus-mobile-operator` from the same pinned GitHub Actions run. Verify both `SHA256SUMS.txt` lists and confirm that the `REVISION.txt` files match. Preserve the operator archive layout for the signing helpers. Use the Windows workstation with the existing AGUS production signing store and Android SDK build-tools 35.0.0. Load the existing workload manifest key into `AGUS_NATIVE_MANIFEST_PKCS8` from the protected store. The script reads Neon access from the existing protected deployment store or `NEON_API_KEY`.
+- [Published release](https://github.com/omnmlr/agus-ai/releases/tag/v0.5.0-hackathon) and [signed APK](https://github.com/omnmlr/agus-ai/releases/download/v0.5.0-hackathon/AGUS-AI-Final.apk).
+- Source revision [`2d87897d1b82e6c415f122cc5b4a7d21f10fff91`](https://github.com/omnmlr/agus-ai/commit/2d87897d1b82e6c415f122cc5b4a7d21f10fff91), [APK build run](https://github.com/omnmlr/agus-ai/actions/runs/46228650951) and [Fake Wallet acceptance run](https://github.com/omnmlr/agus-ai/actions/runs/46226028385).
+- APK SHA-256 `7451dc25bad93735400f6cb8a23f236d6921b754a902ce9641c7785a4302fbf7`.
+- The Companion was migrated into the official Solana Mobile Kotlin scaffold during the hackathon. See the [pinned upstream template and migration details](../apps/android/TEMPLATE.md).
+- The Companion requires Android 9 or newer for ordinary app functionality. Isolated execution on a physical phone requires Android 15 or later, ARM64 and supported managed work profiles. The documented emulator path is separate. See the [physical acceptance checklist](physical-seeker-acceptance.md).
 
-From the parent directory of the two extracted archives, run the command below. Use the currently active `mobileinfra` deployment ID and the trusted ZIP and recorded digest for that exact deployment. The last audited active deployment was 10. The script verifies the APK certificate and manifest key, preserves the existing domain and authentication settings, verifies the live download byte for byte, and restores the previous bundle if post-deployment verification fails.
-
-```powershell
-$operator = '.\agus-mobile-operator'
-$apks = '.\agus-mobile-apks'
-$functionSha = ((Get-Content "$operator\SHA256SUMS.txt" | Where-Object { $_ -match '  agus-neon-function\.zip$' }) -split '\s+')[0]
-& "$operator\Activate-Companion.ps1" -Mode PublicRelease -Activate `
-  -FunctionZip "$operator\agus-neon-function.zip" -FunctionSha256 $functionSha `
-  -UnsignedCompanion "$apks\agus-mobile-release-unsigned.apk" `
-  -UnsignedReviewedFixture "$apks\fixture-unsigned.apk" `
-  -ManifestPublicFile "$apks\manifest.public.b64" `
-  -ReleaseRevision (Get-Content "$apks\REVISION.txt").Trim() `
-  -SignedOutputDirectory '.\agus-public-signed' `
-  -ExpectedActiveDeployment 10 `
-  -RollbackZip '<verified ZIP for the current active deployment>' `
-  -RollbackSha256 '<its recorded SHA-256>'
-```
-
-Omit `-Activate`, `-RollbackZip` and `-RollbackSha256` to generate and verify the signed bundle without changing Neon. To activate with that signed pair later, use `-CompanionApk` and `-ReviewedFixture` in place of the two unsigned inputs and use a fresh output directory. Leave publisher and reviewer options empty for public demo access alone. This rollout keeps the existing settlement settings. Any future enablement of funded Devnet campaigns uses the existing separate settlement and publisher checks.
-
-## Verify the public path
-
-1. Open `https://agusai.grindcity.app` in a signed-out browser. Follow **Download for Android**, install the APK and create an ordinary account.
-2. Register the Android 15 AOSP x86_64 test device. Check hardware details and earnings, then link a disposable Solana Mobile test wallet where supported.
-3. Open isolated mode, accept Android’s profile prompts and sign into the same account in the Work copy. Qualify, open availability, select the reviewed demonstration and authorize the run and installation.
-4. Run the check, remove the fixture, confirm cleanup and submit. Check that a completed demonstration appears in earnings with zero compensation. Remove isolated mode. The test scope is the emulator and Solana Mobile test wallet.
+The reviewed public demo is unpaid. All blockchain payment evidence here uses Devnet test funds. For reproducible builds and operator procedures, see the [integrated verification guide](final-hackathon-sprint.md), [deployment runbook](../DEPLOYMENT.md) and [historical public activation procedure](history/public-demo-activation.md).

@@ -1,5 +1,7 @@
 # Orbital Systems verification
 
+> Historical development record. See the [archive index](../history/README.md) and [current release status](../public-hackathon-release.md).
+
 ## Reviewed browser captures
 
 Chromium rendered the packaged website at 100% zoom. The authenticated console captures use a disposable API, synthetic APK bytes and isolated fixture accounts. The console crop on the homepage uses the same isolated data.

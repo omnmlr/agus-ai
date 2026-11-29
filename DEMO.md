@@ -1,5 +1,7 @@
 # Demo
 
+> Historical record from the earlier development phases. See the [current release status](docs/public-hackathon-release.md) and [documentation index](docs/README.md).
+
 ## Start with available evidence
 
 The migrated lab is executable from this repository. Use the [Android lab walkthrough](docs/mobile-test/DEMO.md) for a dedicated Android 15 AVD or USB handset, official MWA Fake Wallet, pinned fixture and Localnet validator.

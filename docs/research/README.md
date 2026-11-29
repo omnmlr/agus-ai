@@ -30,3 +30,13 @@ The expanded phone-native and human-campaign architecture is approved product di
 **External evidence:** primary-source descriptions, published research, public issue reports. **Hypothesis:** proposed AGUS pricing, market entry, partner interest or functionality. **Repository evidence:** a linked implementation or run with its actual scope. No customer interviews, contracts, revenue, partnerships, or actual willingness to pay for AGUS are asserted here.
 
 For a judge with three minutes: read the Solana opportunity, customer use cases and economics; then inspect the demo and implementation ledger.
+
+## Original sources and related research
+
+- [Founder vision](../../VISION.md), [product requirements](../../PRD.md) and [technical research](../../RESEARCH.md).
+- [Commercial research branch](https://github.com/omnmlr/agus-ai/tree/docs/commercial-research/docs/research) at `3893024`. Its commits are part of the integrated release ancestry.
+- [Phone-native research branch](https://github.com/omnmlr/agus-ai/tree/research/phase-1-phone-native) at `b28f104`. The original [Android research](../phase-1/android-research.md), [campaign model](../phase-1/campaigns.md), [experiments](../phase-1/experiments.md) and [experiment source](../../experiments/phone-native/) are preserved.
+- [Original mobile-testing research](../mobile-test/RESEARCH.md), [Windows handset setup](../mobile-test/WINDOWS_PHYSICAL_TESTING.md) and [source migration](../migration/UPSTREAM.md).
+- [Web product research](../web-design/research.md) and [creative direction](../web-design/creative-direction.md).
+
+The [current release status](../public-hackathon-release.md) records implementation and acceptance after this research snapshot.

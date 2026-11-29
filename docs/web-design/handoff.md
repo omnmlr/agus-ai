@@ -1,5 +1,7 @@
 # Web platform handoff
 
+> Historical development record. See the [archive index](../history/README.md) and [current release status](../public-hackathon-release.md).
+
 Base `feature/phase-2-3-product` at `ad38c4133c03c49a2d4b9ece1bf47ffcfb2a5a0c`. Review branch `feature/premium-web-platform`. See [creative direction](creative-direction.md), [visual and browser review](verification.md), [OAuth submission package](oauth-branding.md), and [functionality matrix](functionality-matrix.md).
 
 ## Local preview

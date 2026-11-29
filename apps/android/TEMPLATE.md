@@ -17,3 +17,9 @@ cd apps/android
 ```
 
 The pre-migration wallet-ownership run was made from `573c8f3`. The onboarding build includes the original review APK and unsigned release artifact. [Wallet acceptance run](https://github.com/omnmlr/agus-ai/actions/runs/46184393189) · [Original Android build](https://github.com/omnmlr/agus-ai/actions/runs/46183916333)
+
+The [Fake Wallet acceptance run for the migrated scaffold](https://github.com/omnmlr/agus-ai/actions/runs/46226028385) and [signed release](../../docs/public-hackathon-release.md#android-release) both reference source revision `2d87897d1b82e6c415f122cc5b4a7d21f10fff91`.
+
+## License and attribution
+
+The imported scaffold is from the [Solana Mobile templates repository at the pinned revision](https://github.com/solana-mobile/templates/tree/fd9c8e58d1fc608ae2ab0346ebfdeb5874a5b9d3). The upstream [Apache License 2.0](https://github.com/solana-mobile/templates/blob/fd9c8e58d1fc608ae2ab0346ebfdeb5874a5b9d3/LICENSE) is reproduced in [SOLANA-MOBILE-TEMPLATE-LICENSE.txt](SOLANA-MOBILE-TEMPLATE-LICENSE.txt). The migration and AGUS modifications are described above. See also [Mobile Wallet Adapter licensing and original mobile-testing attribution](../../docs/migration/UPSTREAM.md).

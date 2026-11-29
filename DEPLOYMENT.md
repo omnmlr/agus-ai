@@ -1,5 +1,7 @@
 # AGUS AI deployment
 
+> Operator runbook. Neon deployment 11 completed with existing authentication bindings and the public-demo workload configuration. Stockholm settlement images are staged. Operator installation and the live cutover remain pending. See the [current release status](docs/public-hackathon-release.md).
+
 The hosted control plane belongs to `omnmlr/agus-ai`. Use its dedicated Neon project, application credentials and HTTPS origin. The financial product continues to use `agus.grindcity.app`, its own stack and its own databases.
 
 ## Managed HTTPS target
@@ -142,4 +144,4 @@ sudo docker compose --project-name agus-ai --env-file release.env \
 curl --fail --silent --show-error http://127.0.0.1:4174/health
 ```
 
-Verify the isolated service through loopback, then perform the authorized AGUS AI route cutover. Check AGUS AI and financial readiness separately. Abort the cutover if the live edge requires a disruptive restart, the operator signer differs from funded quotes, or capacity does not meet the checks above. For rollback, remove the AGUS AI route and stop the Compose worker before restoring the previous Neon write origin. Preserve the PostgreSQL evidence and existing escrow state. Keep the legacy dedicated settlement signer distinct if both lanes are configured during an approved deployment. [Founder activation](docs/phase-2-3/release-candidate.md)
+Verify the isolated service through loopback, then perform the authorized AGUS AI route cutover. Check AGUS AI and financial readiness separately. Abort the cutover if the live edge requires a disruptive restart, the operator signer differs from funded quotes, or capacity does not meet the checks above. For rollback, remove the AGUS AI route and stop the Compose worker before restoring the previous Neon write origin. Preserve the PostgreSQL evidence and existing escrow state. Keep the legacy dedicated settlement signer distinct if both lanes are configured during an approved deployment. [Integrated paid-release activation](docs/mobile-onboarding-activation.md#activate-the-integrated-paid-release)

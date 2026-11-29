@@ -16,3 +16,18 @@ coverage/
 local.properties
 
 /programs/agus-receipts/target/
+
+# Local signing material, operator state and device tooling
+*.pfx
+*.dpapi
+*.pk8
+*.key
+*.private.pem
+*-keypair.json
+*-operator.json
+runtime.env
+.gradle-local/
+.idea/
+.android/
+.solana/
+__pycache__/

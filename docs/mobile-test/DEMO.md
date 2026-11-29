@@ -38,7 +38,7 @@ node --import tsx packages/mobile-test/lab/settlement.ts "$AGUS_LAB/job" "$(jq -
 
 Check the first command gives exit 1 with `FINALITY_TIMEOUT` and a returned signature. In that scenario the Fake Wallet explicitly takes its “Simulate submitted” path. The transfer scenario must produce receipt and screenshot artifacts on each attempt. The second settlement invocation must return the same signature. For the rejection path, run `wallet-decline` to check for the `DECLINED` diagnosis. Avoid a shell configured to exit on the expected non-zero result without first capturing it.
 
-On an ARM64-capable test device, use the signed AGUS Crypto source revision matched to remote main. Its wallet journey requires the existing Devnet test host, funded disposable Phantom/Solflare accounts and a tester email or Google identity. [AGUS signed release](https://github.com/omnmlr/hackaholics-financial-agent/releases/tag/agus-crypto-devnet-1b56459d1875) · [Existing handset procedure](../agus-crypto/ANDROID_DEVICE_TEST.md)
+On an ARM64-capable test device, use the signed AGUS Crypto source revision matched to remote main. Its wallet journey requires the existing Devnet test host, funded disposable Phantom/Solflare accounts and a tester email or Google identity. [AGUS signed release](https://github.com/omnmlr/hackaholics-financial-agent/releases/tag/agus-crypto-devnet-1b56459d1875) · [Existing handset procedure](https://github.com/omnmlr/hackaholics-financial-agent/blob/5ecc4d97156fc9ac94de895e76691e0ddef7a0c3/docs/agus-crypto/ANDROID_DEVICE_TEST.md)
 
 ```bash
 curl -fsSL 'https://github.com/omnmlr/hackaholics-financial-agent/releases/download/agus-crypto-devnet-1b56459d1875/AGUS-Crypto-Devnet-arm64.apk' -o "$AGUS_LAB/agus-crypto.apk"

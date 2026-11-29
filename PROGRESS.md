@@ -1,5 +1,7 @@
 # Implementation ledger
 
+> Historical record from the earlier development phases. See the [current release status](docs/public-hackathon-release.md) and [documentation index](docs/README.md).
+
 ## Verified
 
 - Source read access and destination push access were verified. The eleven mobile-testing commits preserve authorship and original evidence from `5ecc4d97156fc9ac94de895e76691e0ddef7a0c3`. The financial checkout and remote refs were preserved. Financial HTTPS readiness returned HTTP 200 on November 27. [Migration mapping](docs/migration/UPSTREAM.md)
@@ -13,7 +15,7 @@
 
 ## Pending acceptance
 
-- Automatic approval review blocked the Function deploy with database and bootstrap secrets. Activate HTTPS using approved Neon bindings. Google OAuth and Resend are covered with simulated provider responses and require authorized live credentials. [Activation checklist](DEPLOYMENT.md#activation-checklist)
+- Automatic approval review blocked the Function deploy with database and bootstrap secrets. Activate HTTPS using approved Neon bindings. Google OAuth and Resend are covered with simulated provider responses and require authorized live credentials. [Activation checklist](docs/history/public-demo-activation.md#verify-the-public-path)
 - The fixture runs Localnet only. Live Devnet compensation needs a supported Devnet device scenario, funded disposable wallets, and a mounted settlement signer. The public faucet returned HTTP 410. Mainnet funds were not used. [Settlement runbook](services/settlement/README.md)
 - Antigravity owns the Windows and handset preparation. Physical Android, the original financial APK's wallet journey and genuine Seeker acceptance remain outstanding. Chisom owns final frontend visuals. The typed contract reflects the supplied design handoff. [Frontend contract](FRONTEND_CONTRACT.md)
 
@@ -23,5 +25,5 @@
 - The Devnet fixture APK builds and verifies. Its loopback helper verified public Devnet genesis and correctly rejected wrong and unfunded payers. Focused control-plane tests verified cluster matching, pinned payer and receipt replay against simulated RPC. A funded attended transfer and public payout are outstanding.
 - Training export requires a consented signed trajectory plus separate grants from the developer and device owner. Tests verified redaction, role checks and withdrawal. SAS now verifies a digest claim using SDK codecs. The Devnet SAS program was observed executable at finalized slot 526768507. Actual AGUS issuance still needs a trusted funded issuer.
 - Integrated the published Antigravity `f077492` tooling. Windows 17/17 preflight is Antigravity’s result. Physical USB and genuine Seeker acceptance remain open. The MCP scenario test now uses a bounded wall-time deadline to handle Windows process latency.
-- Founder activation requires approved hosting bindings, live Google/Resend checks and funded disposable Devnet wallets. [Exact configuration](DEPLOYMENT.md#founder-activation-inputs)
+- Founder activation requires approved hosting bindings, live Google/Resend checks and funded disposable Devnet wallets. [Exact configuration](DEPLOYMENT.md#database-and-secret-bindings)
 - GitHub Actions published the Neon backend ZIP, signed Android reference APK, signed Devnet fixture APK, checksums and source revision from `a5673c8`. The direct release upload returned HTTP 401. [Preview artifacts](https://github.com/omnmlr/agus-ai/actions/runs/45948715543)

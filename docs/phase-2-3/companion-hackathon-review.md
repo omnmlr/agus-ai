@@ -1,5 +1,7 @@
 # AGUS AI Android review and hackathon checklist
 
+> Historical review guide. See the [current signed release and Android acceptance status](../public-hackathon-release.md#android-release).
+
 The Companion defaults to `https://agusai.grindcity.app`. Use the **agus-companion-review** artifact from the [Companion review workflow](https://github.com/omnmlr/agus-ai/actions/workflows/companion-review.yml?query=branch%3Afeature%2Ffinal-hackathon-experience). It contains the debug APK, unsigned release APK, exact Git revision, signing fingerprint and SHA-256 checksums. The debug and production certificates are separate. Android requires a clean debug install on a dedicated review device if a build signed by another certificate is present.
 
 ## Physical Android and Seeker
@@ -28,7 +30,7 @@ Compare the certificate to the established signer before distributing. Apply the
 ## Demo sequence
 
 1. Open the developer console, create a project and upload an authorized APK. Check its recorded SHA-256. Pair a dedicated runner and select a supported test scenario. [Developer quickstart](https://agusai.grindcity.app/docs/quickstart)
-2. Connect an external agent over local stdio MCP or use the CLI. Queue a run with the developer identity, inspect evidence, and stop it where the demo calls for interruption. [External agent setup](../../README.md#connect-external-agents)
+2. Connect an external agent over local stdio MCP or use the CLI. Queue a run with the developer identity, inspect evidence, and stop it where the demo calls for interruption. [External agent setup](../README.md#external-agent-setup)
 3. Show the runner-signed report and separately inspect finalized chain effect. Use the wallet false-success example to demonstrate why an app success callback alone is insufficient. [Reproducible local lab and historical evaluation](../mobile-test/DEMO.md)
 4. Switch to the Companion to show enrollment, private review, running state, acknowledged stop and earnings. Keep paid and unpaid journeys distinct. Show the previously finalized Devnet test-USDC funding, payout, review award and refund alongside the SAS attestation. [Archived Devnet and SAS evidence](evidence/devnet-2026-11-28/README.md)
 
