@@ -1,3 +1,4 @@
+import { campaignCommitments } from './campaign-receipts.mjs';
 import { createCampaignExport, readCampaignExport, trainingConsent } from './campaign-training.mjs';
 import { campaignEarnings } from './campaign-escrow.mjs';
 import { idempotencyRecord } from './idempotency.mjs';
@@ -43,6 +44,7 @@ export function campaignRoute(state, user, route, method, input, config, now, re
       if (suffix && method === 'GET') return readCampaignExport(state, user, id, suffix, now);
     }
     if (id && !operation && method === 'PATCH') return saveCampaign(state, user, input, config, now, id);
+    if (id && !suffix && method === 'GET' && operation === 'commitments') return campaignCommitments(state, user, id);
     if (id && !suffix && method === 'GET' && operation === 'report') return campaignReport(state, user, id, now);
     if (id && !suffix && method === 'POST' && ['launch', 'pause', 'resume', 'cancel', 'complete'].includes(operation)) {
       return changeCampaign(state, user, id, operation, input, config, now);

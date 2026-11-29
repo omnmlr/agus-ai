@@ -1,0 +1,9 @@
+[programs.localnet]
+agus_receipts = "77G4CozaFaWCkbsXdKJon4W7VKae4JrYFrvafoPvhSyV"
+
+[provider]
+cluster = "Localnet"
+wallet = "/dev/null"
+
+[workspace]
+members = ["."]
