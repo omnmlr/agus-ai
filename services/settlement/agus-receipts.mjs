@@ -4,8 +4,19 @@ import {
   setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
 } from '@solana/kit';
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import idl from '../../programs/agus-receipts/idl.json' with { type: 'json' };
 import { assertAmount, sendRpc } from './chain.mjs';
+
+export async function receiptRpc(request) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await sendRpc(request); }
+    catch (error) {
+      if (error.context?.statusCode !== 429 || attempt >= 5) throw error;
+      await delay((attempt + 1) * 2_000);
+    }
+  }
+}
 
 export const PROGRAM_ID = address(idl.address);
 const system = address('11111111111111111111111111111111');
@@ -82,7 +93,7 @@ export function closeCampaignInstruction(campaign, authority) {
 }
 
 export async function readCommitment(rpc, account, expected, extra = 0) {
-  const { value } = await sendRpc(rpc.getAccountInfo(account, { commitment: 'finalized', encoding: 'base64' }));
+  const { value } = await receiptRpc(rpc.getAccountInfo(account, { commitment: 'finalized', encoding: 'base64' }));
   if (!value) return false;
   const bytes = Buffer.from(value.data[0], 'base64');
   if (value.owner !== PROGRAM_ID || bytes.length !== expected.length + extra
@@ -91,7 +102,7 @@ export async function readCommitment(rpc, account, expected, extra = 0) {
 }
 
 export async function signInstruction(rpc, payer, instruction) {
-  const { value: lifetime } = await sendRpc(rpc.getLatestBlockhash({ commitment: 'confirmed' }));
+  const { value: lifetime } = await receiptRpc(rpc.getLatestBlockhash({ commitment: 'confirmed' }));
   let message = createTransactionMessage({ version: 'legacy' });
   message = setTransactionMessageFeePayerSigner(payer, message);
   message = setTransactionMessageLifetimeUsingBlockhash(lifetime, message);
@@ -101,20 +112,20 @@ export async function signInstruction(rpc, payer, instruction) {
 
 export async function sendInstruction(rpc, payer, instruction) {
   const { wire, signature, lifetime } = await signInstruction(rpc, payer, instruction);
-  const { value: simulation } = await sendRpc(rpc.simulateTransaction(wire, {
+  const { value: simulation } = await receiptRpc(rpc.simulateTransaction(wire, {
     encoding: 'base64', commitment: 'confirmed', sigVerify: true,
   }));
   if (simulation.err) throw new Error(`Simulation rejected the instruction: ${JSON.stringify(simulation.err)}`);
-  const submitted = await sendRpc(rpc.sendTransaction(wire, { encoding: 'base64', preflightCommitment: 'confirmed' }));
+  const submitted = await receiptRpc(rpc.sendTransaction(wire, { encoding: 'base64', preflightCommitment: 'confirmed' }));
   if (submitted !== signature) throw new Error('The RPC returned a different signature');
   for (let attempt = 0; attempt < 45; attempt++) {
-    const { value: [status] } = await sendRpc(rpc.getSignatureStatuses([signature], { searchTransactionHistory: true }));
+    const { value: [status] } = await receiptRpc(rpc.getSignatureStatuses([signature], { searchTransactionHistory: true }));
     if (status?.confirmationStatus === 'finalized') {
       if (status.err) throw new Error(`Failed transaction ${signature}`);
       return signature;
     }
-    if (!status && await sendRpc(rpc.getBlockHeight({ commitment: 'confirmed' })) > lifetime.lastValidBlockHeight) break;
-    await new Promise(resolve => setTimeout(resolve, 1_000));
+    if (!status && await receiptRpc(rpc.getBlockHeight({ commitment: 'confirmed' })) > lifetime.lastValidBlockHeight) break;
+    await delay(1_000);
   }
   throw new Error(`Confirmation is unknown for ${signature}. Inspect finality before retrying.`);
 }

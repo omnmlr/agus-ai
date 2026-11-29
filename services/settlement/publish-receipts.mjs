@@ -1,5 +1,5 @@
-import { initializeCampaignInstruction, PROGRAM_ID, readCommitment, registerReceiptInstruction, sendInstruction } from './agus-receipts.mjs';
-import { assertDevnet, assertFinalizedTransfer, assertSignature, connectDevnet, DEVNET, readKeypair, sendRpc } from './chain.mjs';
+import { initializeCampaignInstruction, PROGRAM_ID, readCommitment, receiptRpc, registerReceiptInstruction, sendInstruction } from './agus-receipts.mjs';
+import { assertDevnet, assertFinalizedTransfer, assertSignature, connectDevnet, DEVNET, readKeypair } from './chain.mjs';
 
 const [origin, id] = process.argv.slice(2);
 const { AGUS_OWNER_SESSION, AGUS_RECEIPTS_AUTHORITY_FILE, AGUS_RECEIPTS_VERIFIER_FILE, AGUS_DEVNET_RPC_URL } = process.env;
@@ -21,8 +21,8 @@ if (commitments.cluster !== DEVNET.cluster || commitments.genesis !== DEVNET.gen
   throw new Error('The export does not describe the exact Devnet-funded campaign revision');
 }
 const rpc = connectDevnet(AGUS_DEVNET_RPC_URL);
-await assertDevnet(rpc);
-const proof = await sendRpc(rpc.getTransaction(assertSignature(fundingSignature), {
+await receiptRpc({ send: () => assertDevnet(rpc) });
+const proof = await receiptRpc(rpc.getTransaction(assertSignature(fundingSignature), {
   encoding: 'jsonParsed', commitment: 'finalized', maxSupportedTransactionVersion: 0,
 }));
 if (!proof) throw new Error('Finalized Devnet funding could not be found');
@@ -31,7 +31,7 @@ await assertFinalizedTransfer(proof, fundingSignature, {
   timeWindow: { from: Math.floor(quote.createdAt / 1_000), until: Math.floor(quote.expiresAt / 1_000) },
 });
 
-const { value: program } = await sendRpc(rpc.getAccountInfo(PROGRAM_ID, { encoding: 'base64', commitment: 'finalized' }));
+const { value: program } = await receiptRpc(rpc.getAccountInfo(PROGRAM_ID, { encoding: 'base64', commitment: 'finalized' }));
 if (!program?.executable) throw new Error('The receipt program is unavailable on Devnet');
 const [authority, verifier] = await Promise.all([readKeypair(AGUS_RECEIPTS_AUTHORITY_FILE), readKeypair(AGUS_RECEIPTS_VERIFIER_FILE)]);
 const init = await initializeCampaignInstruction(commitments, authority, verifier);

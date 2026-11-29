@@ -1,0 +1,122 @@
+{
+  "acceptedBuildRevision": "2d87897d1b82e6c415f122cc5b4a7d21f10fff91",
+  "network": "devnet",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "program": {
+    "programId": "77G4CozaFaWCkbsXdKJon4W7VKae4JrYFrvafoPvhSyV",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "programdataAddress": "D73Pt49C7kkJd3MRR4oCDWveuTbip8uJARYFsCLjTJEY",
+    "authority": "BmmS3woMaSCuMxY7Nm5ABS6jaMixam4k3gMmXZigUvtM",
+    "lastDeploySlot": 527472927,
+    "dataLen": 166600,
+    "lamports": 847206840,
+    "deploymentSignature": "GDcGxZrR81uaUTS6dfNsvzotFS8deh6GoewEmz2bwKTKt6iNbFkijzX16G7bCyWkumApKdfbNYQcvPVjACMd2bj",
+    "verifiedSbfSha256": "89e63893e3a0c103fba2d2e546e79a5d78dcdf5428223f85853583aface0f9b1"
+  },
+  "transactions": {
+    "deployment": {
+      "signature": "GDcGxZrR81uaUTS6dfNsvzotFS8deh6GoewEmz2bwKTKt6iNbFkijzX16G7bCyWkumApKdfbNYQcvPVjACMd2bj",
+      "slot": 527472927,
+      "commitment": "finalized"
+    },
+    "initialize": {
+      "signature": "2cYDsGpdUXk1v5hFYsWQsiwVHxCs7MqUauWA68HoV3qhWBqVR6ShMjkA9QAyrTA3EjGdWntEk5ju6P9zpHhjwxjs",
+      "slot": 527474604,
+      "commitment": "finalized"
+    },
+    "receipt": {
+      "signature": "3CUT4ptrxWCbofJMwzczj6A4PJZQiCEn89zd7jSvkbZms7N8VQfsVDyyoRwdQPxaUUgVqJ8kZG2ezsv1MFp3Fmau",
+      "slot": 527474612,
+      "commitment": "finalized"
+    },
+    "funding": {
+      "signature": "3B6BYG6BrtNPXnGaJRxfaDQpVZRspVvAvz3YUQvgVPMb5P9qyqHyMbjtG1JQZ9mYhm1yqhKbbZisrECZ1WpqUZ48",
+      "slot": 527473024,
+      "commitment": "finalized"
+    },
+    "automatic": {
+      "signature": "1Q3poATHN5rmR8qZaZWWjiCr1qZyc9N8VjkMLS2LpXDiXXysTmxSsYYpXXw4pgEQG4qrwJxWb8DWo6LUFWVYwWk",
+      "slot": 527473569,
+      "commitment": "finalized"
+    },
+    "partial": {
+      "signature": "ZebdWVyEgdVQFTuv343ARgyhsHtvQWkiLP6bkfH5z833vGffhAQkMvHC9XvnUYWpRmSooqH9kqvoyeMYJEKYYHu",
+      "slot": 527473578,
+      "commitment": "finalized"
+    },
+    "refund": {
+      "signature": "4x2TcN2ceuHwn9scEwgT7hAGaEuGqEmc2SRdCsB5Dg3gdUKXkQ2CaWesfSMkpprS7fdch2w7mNkACfLqVFReHdp8",
+      "slot": 527473588,
+      "commitment": "finalized"
+    }
+  },
+  "campaign": {
+    "network": "disposable Devnet",
+    "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+    "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    "campaignId": "4d0b469a-34e7-4844-b6b6-f7e6ff069489",
+    "funding": {
+      "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "slot": 527473024,
+      "payer": "BmmS3woMaSCuMxY7Nm5ABS6jaMixam4k3gMmXZigUvtM",
+      "source": "mGeos5KUzvgiN1JkRzeV8j6JzSVXMoXS8aATb5XS9aj",
+      "cluster": "devnet",
+      "recipient": "81tfV45Ueb8CNPprFbaVn7n5XAw36CpXz9LA1LgQQepP",
+      "signature": "3B6BYG6BrtNPXnGaJRxfaDQpVZRspVvAvz3YUQvgVPMb5P9qyqHyMbjtG1JQZ9mYhm1yqhKbbZisrECZ1WpqUZ48",
+      "commitment": "finalized",
+      "amountAtoms": "1700000",
+      "destination": "2koNkJD8Gun1NZmjZwEKijuWUNAaAtgWq9hc9GRE9Woq"
+    },
+    "automatic": {
+      "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "slot": 527473569,
+      "payer": "81tfV45Ueb8CNPprFbaVn7n5XAw36CpXz9LA1LgQQepP",
+      "source": "2koNkJD8Gun1NZmjZwEKijuWUNAaAtgWq9hc9GRE9Woq",
+      "cluster": "devnet",
+      "recipient": "5J58ptXk8ZnCoecwHTQQLPDkuzfq2yZjE1nTTats59Jk",
+      "signature": "1Q3poATHN5rmR8qZaZWWjiCr1qZyc9N8VjkMLS2LpXDiXXysTmxSsYYpXXw4pgEQG4qrwJxWb8DWo6LUFWVYwWk",
+      "commitment": "finalized",
+      "amountAtoms": "700000",
+      "destination": "9MFQybJRGpptJTeVyEr9x6xSQSuS1CxGrJi2FbdqCE4F"
+    },
+    "partial": {
+      "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "slot": 527473578,
+      "payer": "81tfV45Ueb8CNPprFbaVn7n5XAw36CpXz9LA1LgQQepP",
+      "source": "2koNkJD8Gun1NZmjZwEKijuWUNAaAtgWq9hc9GRE9Woq",
+      "cluster": "devnet",
+      "recipient": "5J58ptXk8ZnCoecwHTQQLPDkuzfq2yZjE1nTTats59Jk",
+      "signature": "ZebdWVyEgdVQFTuv343ARgyhsHtvQWkiLP6bkfH5z833vGffhAQkMvHC9XvnUYWpRmSooqH9kqvoyeMYJEKYYHu",
+      "commitment": "finalized",
+      "amountAtoms": "200000",
+      "destination": "9MFQybJRGpptJTeVyEr9x6xSQSuS1CxGrJi2FbdqCE4F"
+    },
+    "refund": {
+      "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "slot": 527473588,
+      "payer": "81tfV45Ueb8CNPprFbaVn7n5XAw36CpXz9LA1LgQQepP",
+      "source": "2koNkJD8Gun1NZmjZwEKijuWUNAaAtgWq9hc9GRE9Woq",
+      "cluster": "devnet",
+      "recipient": "BmmS3woMaSCuMxY7Nm5ABS6jaMixam4k3gMmXZigUvtM",
+      "signature": "4x2TcN2ceuHwn9scEwgT7hAGaEuGqEmc2SRdCsB5Dg3gdUKXkQ2CaWesfSMkpprS7fdch2w7mNkACfLqVFReHdp8",
+      "commitment": "finalized",
+      "amountAtoms": "800000",
+      "destination": "mGeos5KUzvgiN1JkRzeV8j6JzSVXMoXS8aATb5XS9aj"
+    },
+    "finalDepositAtoms": "0",
+    "program": {
+      "program": "77G4CozaFaWCkbsXdKJon4W7VKae4JrYFrvafoPvhSyV",
+      "campaign": "E4S6B25iW714BYieTAggpuatkKohxAifYFSeAkZyRnmW",
+      "receipts": [
+        {
+          "assignmentId": "d9c46b13-5c67-4e29-845d-7504e24e0881",
+          "address": "B9nVZegtR7rYPsoZpzKh49dGtmx2uETpSUc6sxnjPPmp",
+          "signature": "3CUT4ptrxWCbofJMwzczj6A4PJZQiCEn89zd7jSvkbZms7N8VQfsVDyyoRwdQPxaUUgVqJ8kZG2ezsv1MFp3Fmau"
+        }
+      ],
+      "initializeSignature": "2cYDsGpdUXk1v5hFYsWQsiwVHxCs7MqUauWA68HoV3qhWBqVR6ShMjkA9QAyrTA3EjGdWntEk5ju6P9zpHhjwxjs"
+    }
+  },
+  "scope": "Disposable AGUS control plane and signed runtime test fixture with real Devnet token transfers and on-chain receipts.",
+  "reconciliation": "The public RPC throttled the concurrent payout test. The same campaign was resumed after the first payout intent expired with zero broadcast attempts. Finalized RPC reconciliation verified the settled transfers and zero escrow balance."
+}

@@ -67,7 +67,9 @@ Both APKs must report certificate SHA-256 `E2:7B:CA:DF:EB:5E:89:61:69:88:BD:46:C
 
 AGUS exposes campaign commitments through `GET /api/v1/campaigns/{id}/commitments` to the campaign owner. The route requires finalized escrow funding for the exact campaign revision. It exports receipts for accepted compensation backed by the runtime’s verified signed execution and cleanup digests. The operator client independently matches the finalized Devnet funding transaction to its quote and publishes the commitment and receipts using the designated authority and verifier. Escrow and the existing settlement worker issue and reconcile payouts. On-chain receipts record settlement eligibility and SAS continues to verify signed execution attestations.
 
-The program ID compiled into the SBF is `77G4CozaFaWCkbsXdKJon4W7VKae4JrYFrvafoPvhSyV`. It requires the corresponding program keypair and a funded, authorized Devnet deployer. Confirm the program key matches the declared address before deployment. With an alternative founder-managed program identity, update `declare_id!` and the Anchor config, regenerate the IDL, rebuild and rerun LiteSVM.
+The finalized Devnet program address is `77G4CozaFaWCkbsXdKJon4W7VKae4JrYFrvafoPvhSyV`. The deployed bytes match the compiled SBF. AGUS verified the deployment, campaign initialization and receipt registration through finalized RPC reads. [Devnet program](https://explorer.solana.com/address/77G4CozaFaWCkbsXdKJon4W7VKae4JrYFrvafoPvhSyV?cluster=devnet) · [Devnet evidence](final-sprint-devnet-evidence.json)
+
+A new deployment requires the corresponding program keypair and a funded, authorized Devnet deployer. Confirm the program key matches the declared address before deployment. With an alternative founder-managed program identity, update `declare_id!` and the Anchor config, regenerate the IDL, rebuild and rerun LiteSVM.
 
 ```sh
 solana-keygen pubkey "$AGUS_RECEIPTS_PROGRAM_KEYPAIR_FILE"
@@ -110,4 +112,6 @@ Preserve the documented bindings for the AGUS database, provider bootstrap, publ
 | 1:35 to 2:20 | Show consent, the reviewed workload, cleanup confirmation, submitted evidence and owner review. |
 | 2:20 to 2:50 | Show Earnings and the exact finalized Devnet payout in Explorer. Include the AGUS receipt and SAS evidence when verified. |
 
-Use recorded clips or transaction evidence for completed runs. The historical funded run verified a 1.7 USDC deposit, a 0.7 USDC automatic payout, a 0.2 USDC partial award and a 0.8 USDC refund. The physical, Pollar and custom-program Devnet steps each require their own verified record before featuring them as live results. [Prior funded and SAS acceptance](phase-2-3/evidence/devnet-2026-11-28/README.md)
+Use the emulator acceptance and finalized Devnet evidence in the demonstration. The sprint verified a 1.7 USDC deposit, a 0.7 USDC payout, a 0.2 USDC partial award, a 0.8 USDC refund and an AGUS execution receipt on Devnet. The physical and hosted Pollar paths still need their own acceptance evidence. [Prior funded and SAS acceptance](phase-2-3/evidence/devnet-2026-11-28/README.md)
+
+The [pinned Windows signing and Stockholm operator transfer handoff](final-signing-and-stockholm.md) covers the accepted build and existing production identities.

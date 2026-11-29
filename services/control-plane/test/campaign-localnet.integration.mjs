@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createPrivateKey, sign } from 'node:crypto';
 import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
-import { Connection, Keypair, PublicKey } from '@solana/web3.js';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
 import { ACCOUNT_SIZE, createMint, getAssociatedTokenAddressSync, getOrCreateAssociatedTokenAccount, mintTo } from '@solana/spl-token';
 import {
   assertFinalizedTransfer, buildTransfer, createCampaignFundingTransaction, DEVNET, readKeypair, signTransfer,
@@ -155,19 +158,26 @@ test('funded campaign with Postgres settles full and partial entitlements and re
   const { escrow: { quote } } = await as(buyer, 'POST', path + '/funding/quote', after);
   assert.equal(quote.amountAtoms, amountAtoms);
   const fundingSigner = await readKeypair(funderFile);
-  const lifetime = await connection.getLatestBlockhash('confirmed');
-  const blockhash = { ...lifetime, lastValidBlockHeight: BigInt(lifetime.lastValidBlockHeight) };
-  const funding = await signTransfer(devnet ? await createCampaignFundingTransaction(quote, blockhash, fundingSigner)
-    : await buildTransfer({ payer: fundingSigner, recipient: quote.deposit, amountAtoms: quote.amountAtoms,
-      memo: quote.memo, network: quote.network, lifetime: blockhash }));
+  const lifetime = devnet ? null : await connection.getLatestBlockhash('confirmed');
+  let funding;
   if (devnet) {
+    const { transaction } = await as(buyer, 'POST', path + '/funding/transaction', {});
+    const { recentBlockhash } = Transaction.from(Buffer.from(transaction, 'base64'));
+    funding = await signTransfer(await createCampaignFundingTransaction(quote,
+      { blockhash: recentBlockhash, lastValidBlockHeight: 0n }, fundingSigner));
     await writeFile(journal, JSON.stringify({
-      campaignId: campaign.id, quote, fundingSignature: funding.signature, lastValidBlockHeight: lifetime.lastValidBlockHeight,
+      campaignId: campaign.id, quote, fundingSignature: funding.signature, blockhash: recentBlockhash,
     }, null, 2) + '\n', { mode: 0o600, flag: 'wx', flush: true });
+    const { escrow } = await as(buyer, 'POST', path + '/funding/submit', { signedTransaction: funding.signedTransaction });
+    assert.equal(escrow.fundingSignature, funding.signature);
+    await waitForFinalizedFunding(connection, funding.signature);
+  } else {
+    funding = await signTransfer(await buildTransfer({ payer: fundingSigner, recipient: quote.deposit, amountAtoms: quote.amountAtoms,
+      memo: quote.memo, network: quote.network,
+      lifetime: { ...lifetime, lastValidBlockHeight: BigInt(lifetime.lastValidBlockHeight) } }));
+    await connection.sendRawTransaction(Buffer.from(funding.signedTransaction, 'base64'), { maxRetries: 0, preflightCommitment: 'confirmed' });
+    assert.equal((await connection.confirmTransaction({ ...lifetime, signature: funding.signature }, 'finalized')).value.err, null);
   }
-  await connection.sendRawTransaction(Buffer.from(funding.signedTransaction, 'base64'), { maxRetries: 0, preflightCommitment: 'confirmed' });
-  if (devnet) await waitForFinalizedFunding(connection, funding.signature);
-  else assert.equal((await connection.confirmTransaction({ ...lifetime, signature: funding.signature }, 'finalized')).value.err, null);
   const fundingProof = await verifyFinalized(connection, funding.signature, {
     payer: String(funder.publicKey), recipient: String(cashier.publicKey), amountAtoms, memo: quote.memo, afterSlot: quote.afterSlot,
     timeWindow: { from: Math.floor(quote.createdAt / 1000), until: Math.floor(quote.expiresAt / 1000) },
@@ -208,7 +218,15 @@ test('funded campaign with Postgres settles full and partial entitlements and re
   await as(buyer, 'POST', path + '/funding/refund', {}, 409);
   await as(judge, 'POST', humanPath + '/dispute/resolve', { reason: 'Signed cleanup and partial terms', decision: 'award' });
   await as(outsider, 'POST', autoPath + '/payment', {}, 404);
-  const first = await Promise.all([buyer, automation, buyer, automation].map(who => as(who, 'POST', autoPath + '/payment', {})));
+  const first = await Promise.all([buyer, automation, buyer, automation].map(async (who, index) => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const response = await as(who, 'POST', autoPath + '/payment', {}, [200, 503]);
+      if (response.status === 200) return response.result;
+      assert.equal(response.result.error.code, 'settlement_rpc_unavailable');
+      await delay(1_000 * (index + 1));
+    }
+    assert.fail('The settlement RPC remained unavailable');
+  }));
   assert.equal(new Set(first.map(value => value.payout.signature)).size, 1);
   await pilot.restart();
   assert.equal((await as(buyer, 'GET', path + '/funding')).escrow.funding.signature, funding.signature);
@@ -261,7 +279,23 @@ test('funded campaign with Postgres settles full and partial entitlements and re
     assert.deepEqual(independent, receipt);
   }
   const evidence = { network: devnet ? 'disposable Devnet' : 'disposable Localnet', genesis, mint: String(mint),
-    funding: fundingProof, automatic, partial, refund, finalDepositAtoms: '0' };
+    campaignId: campaign.id, funding: fundingProof, automatic, partial, refund, finalDepositAtoms: '0' };
+  if (devnet && process.env.AGUS_TEST_CAMPAIGN_DEVNET_RECEIPTS === '1') {
+    const cli = fileURLToPath(new URL('../../settlement/publish-receipts.mjs', import.meta.url));
+    const previous = { ...process.env, AGUS_OWNER_SESSION: buyer.token };
+    const publish = async () => JSON.parse((await promisify(execFile)(process.execPath, [cli, pilot.origin, campaign.id],
+      { env: previous, timeout: 120_000 })).stdout);
+    evidence.program = await publish();
+    assert.ok(evidence.program.initializeSignature);
+    assert.equal(evidence.program.receipts.length, 1);
+    assert.equal(evidence.program.receipts[0].assignmentId, auto.assignment.id);
+    assert.ok(evidence.program.receipts[0].signature);
+    const repeated = await publish();
+    assert.equal(repeated.campaign, evidence.program.campaign);
+    assert.equal(repeated.receipts[0].address, evidence.program.receipts[0].address);
+    assert.equal(repeated.initializeSignature, undefined);
+    assert.equal(repeated.receipts[0].signature, undefined);
+  }
   if (devnet) {
     await writeFile(join(devnetDirectory, 'campaign-finalized.json'), JSON.stringify(evidence, null, 2) + '\n',
       { mode: 0o600, flag: 'wx', flush: true });
