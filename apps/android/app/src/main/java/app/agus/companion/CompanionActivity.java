@@ -6,7 +6,7 @@ import static app.agus.companion.CompanionViews.MUTED;
 import static app.agus.companion.ProviderApi.INVITATIONS;
 import static app.agus.companion.ProviderApi.string;
 
-import android.app.Activity;
+import androidx.activity.ComponentActivity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -38,7 +38,7 @@ import java.util.concurrent.Executors;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-public final class MainActivity extends Activity {
+public class CompanionActivity extends ComponentActivity {
     private static final long REFRESH_INTERVAL_MS = 10_000;
     private static final long GOOGLE_ATTEMPT_MS = 10 * 60_000;
 
@@ -128,7 +128,7 @@ public final class MainActivity extends Activity {
         ui = new CompanionViews(this);
         screens = new ProviderScreens(this);
         authStorage = new AuthStorage(this);
-        Retained retained = (Retained) getLastNonConfigurationInstance();
+        Retained retained = (Retained) getLastCustomNonConfigurationInstance();
         if (retained != null) {
             session = retained.session;
             screen = retained.screen;
@@ -194,7 +194,7 @@ public final class MainActivity extends Activity {
         reviewCode(code);
     }
 
-    @Override public Object onRetainNonConfigurationInstance() {
+    @Override public Object onRetainCustomNonConfigurationInstance() {
         return new Retained(this);
     }
 
@@ -1122,7 +1122,7 @@ public final class MainActivity extends Activity {
         final int earningsDays;
         final boolean runnerEarnings;
 
-        Retained(MainActivity activity) {
+        Retained(CompanionActivity activity) {
             session = activity.session;
             screen = activity.screen;
             mainTab = activity.mainTab;

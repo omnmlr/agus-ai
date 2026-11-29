@@ -32,7 +32,7 @@ import org.json.JSONObject;
 final class ProviderForms {
     private static final int TEXT = InputType.TYPE_CLASS_TEXT;
     private static final Pattern WINDOW = Pattern.compile("([0-6](?:,[0-6])*)\\s+(\\d{2}:\\d{2})-(\\d{2}:\\d{2})");
-    private final MainActivity host;
+    private final CompanionActivity host;
     private final LinearLayout fields;
     private final AlertDialog dialog;
     private final TextView error;
@@ -41,7 +41,7 @@ final class ProviderForms {
         void send() throws JSONException;
     }
 
-    private ProviderForms(MainActivity host, String title, String action) {
+    private ProviderForms(CompanionActivity host, String title, String action) {
         this.host = host;
         fields = host.ui.column();
         fields.setPadding(host.ui.dp(20), host.ui.dp(8), host.ui.dp(20), host.ui.dp(12));
@@ -53,7 +53,7 @@ final class ProviderForms {
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     }
 
-    static void portal(MainActivity host, Consumer<URI> onConfigured) {
+    static void portal(CompanionActivity host, Consumer<URI> onConfigured) {
         ProviderForms form = new ProviderForms(host, "Developer portal", "Open portal");
         EditText url = form.input("Portal origin", "https://portal.example", host.preference("developer_portal"),
             TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -64,7 +64,7 @@ final class ProviderForms {
         });
     }
 
-    static void reviewCode(MainActivity host) {
+    static void reviewCode(CompanionActivity host) {
         ProviderForms form = new ProviderForms(host, "Review private invitation", "Continue");
         form.explain("Paste the private code or a link from the configured HTTPS developer portal.");
         EditText code = form.input("Code or link", "Private invitation", "", TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -75,13 +75,13 @@ final class ProviderForms {
         });
     }
 
-    static void rename(MainActivity host, JSONObject device) {
+    static void rename(CompanionActivity host, JSONObject device) {
         ProviderForms form = new ProviderForms(host, "Rename device", "Save");
         EditText label = form.input("Device label", "Dedicated Android", string(device, "label"), TEXT);
         form.show(() -> form.updateDevice(device, new JSONObject().put("label", required(label, "Device label"))));
     }
 
-    static void displayName(MainActivity host, JSONObject user) {
+    static void displayName(CompanionActivity host, JSONObject user) {
         ProviderForms form = new ProviderForms(host, "Edit display name", "Save");
         EditText label = form.input("Display name", "Your name", string(user, "displayName"), TEXT);
         form.show(() -> {
@@ -90,7 +90,7 @@ final class ProviderForms {
         });
     }
 
-    static void availability(MainActivity host, JSONObject device) {
+    static void availability(CompanionActivity host, JSONObject device) {
         ProviderForms form = new ProviderForms(host, "Availability and matching", "Save");
         form.explain("Listing and automatic matching are independent. An available device still needs an authorized lease.");
         CheckBox listing = form.check("Public listing", device.optBoolean("publicListing"));
@@ -175,7 +175,7 @@ final class ProviderForms {
         return output.toString().trim();
     }
 
-    static void privateShare(MainActivity host, JSONObject device) {
+    static void privateShare(CompanionActivity host, JSONObject device) {
         ProviderForms form = new ProviderForms(host, "Share a private invitation", "Create invitation");
         form.explain("The recipient reviews this exact dedicated device, build, workload and evidence scope. Private invitations are unpaid in the pilot.");
         EditText recipient = form.input("Recipient account ID", "From recipient’s Profile", "", TEXT);
@@ -216,7 +216,7 @@ final class ProviderForms {
         });
     }
 
-    private static void showCreatedCode(MainActivity host, String code) {
+    private static void showCreatedCode(CompanionActivity host, String code) {
         if (code.isEmpty()) {
             return;
         }
@@ -228,7 +228,7 @@ final class ProviderForms {
             .setPositiveButton("Copy", (dialog, button) -> host.copySensitive("private invitation", share)).show();
     }
 
-    static void accept(MainActivity host, JSONObject invitation) {
+    static void accept(CompanionActivity host, JSONObject invitation) {
         String path = ProviderApi.item(INVITATIONS, string(invitation, "id")) + "/accept";
         if (string(invitation, "kind").equals("provider_share")) {
             host.perform("Loading approved builds…", api -> new JSONObject()
@@ -243,7 +243,7 @@ final class ProviderForms {
                 result -> host.openInvitation(result.optJSONObject("invitation")), host::statusError, true));
     }
 
-    private static void chooseBuild(MainActivity host, JSONObject invitation, String path, JSONObject result) {
+    private static void chooseBuild(CompanionActivity host, JSONObject invitation, String path, JSONObject result) {
         JSONArray all = result.optJSONArray("builds");
         JSONArray projects = result.optJSONArray("projects");
         List<JSONObject> matches = new ArrayList<>();
@@ -294,7 +294,7 @@ final class ProviderForms {
         });
     }
 
-    private void request(String progress, MainActivity.Operation operation, MainActivity.Result finished, boolean refetch) {
+    private void request(String progress, CompanionActivity.Operation operation, CompanionActivity.Result finished, boolean refetch) {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         error.setText(progress);
         host.perform(progress, operation, result -> {

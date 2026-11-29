@@ -27,15 +27,15 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class ProviderScreens {
-    private final MainActivity host;
+    private final CompanionActivity host;
     private final CompanionViews ui;
 
-    ProviderScreens(MainActivity host) {
+    ProviderScreens(CompanionActivity host) {
         this.host = host;
         this.ui = host.ui;
     }
 
-    void show(MainActivity.Screen screen, LinearLayout content) {
+    void show(CompanionActivity.Screen screen, LinearLayout content) {
         switch (screen) {
             case WELCOME: welcome(content); break;
             case AUTH: auth(content); break;
@@ -60,15 +60,15 @@ final class ProviderScreens {
         ui.hero(content, host.getResources().getConfiguration().screenHeightDp < 720 ? 150 : 202);
         title(content, "Put your phone to work. Get paid.", 34, 20);
         detail(content, "Contribute eligible Android device time for app testing and earn on paid assignments.", false);
-        button(content, "Get started", R.id.welcome_get_started, true, view -> host.navigate(MainActivity.Screen.AUTH, null));
-        button(content, "I already have an account", 0, false, view -> host.navigate(MainActivity.Screen.AUTH, null));
+        button(content, "Get started", R.id.welcome_get_started, true, view -> host.navigate(CompanionActivity.Screen.AUTH, null));
+        button(content, "I already have an account", 0, false, view -> host.navigate(CompanionActivity.Screen.AUTH, null));
         ui.rule(content, 18);
         button(content, "Developer portal", R.id.developer_portal, false, view -> host.openPortal(false));
         button(content, "Review a private invitation", R.id.review_private_code, false, view -> ProviderForms.reviewCode(host));
     }
 
     private void auth(LinearLayout content) {
-        if (host.authMethod == MainActivity.AuthMethod.CHOICE) {
+        if (host.authMethod == CompanionActivity.AuthMethod.CHOICE) {
             ui.hero(content, 132);
             title(content, "Your AGUS account", 32, 16);
             detail(content, host.pendingInvitationCode == null ? "Sign in or create an account to manage your contributions."
@@ -77,18 +77,18 @@ final class ProviderScreens {
             button(content, awaiting ? "Cancel Google sign-in" : "Continue with Google", 0, true,
                 view -> { if (awaiting) host.cancelGoogle(); else host.startGoogle(); });
             button(content, "Continue with email", R.id.auth_use_email, false,
-                view -> host.changeAuth(MainActivity.AuthMethod.EMAIL));
+                view -> host.changeAuth(CompanionActivity.AuthMethod.EMAIL));
             if (host.canUseTestServer()) {
                 button(content, "Use a password or test server", R.id.auth_use_password, false,
-                    view -> host.changeAuth(MainActivity.AuthMethod.PASSWORD));
+                    view -> host.changeAuth(CompanionActivity.AuthMethod.PASSWORD));
             } else {
                 button(content, "Use a password", R.id.auth_use_password, false,
-                    view -> host.changeAuth(MainActivity.AuthMethod.PASSWORD));
+                    view -> host.changeAuth(CompanionActivity.AuthMethod.PASSWORD));
             }
             legal(content);
             return;
         }
-        if (host.authMethod == MainActivity.AuthMethod.PASSWORD) {
+        if (host.authMethod == CompanionActivity.AuthMethod.PASSWORD) {
             heading(content, "Use a password", "Sign in to an existing account or create one.");
             EditText origin = null;
             if (host.canUseTestServer()) {
@@ -160,8 +160,8 @@ final class ProviderScreens {
         detail(content, "AGUS uses an Android work profile. Reviewed tasks run in the Work copy of AGUS.", false);
         button(content, registration == null ? "Check isolated mode compatibility" : "Set up or open isolated mode", 0, true,
             view -> host.openWorkRuntime());
-        button(content, "My devices", R.id.open_my_device, false, view -> host.navigate(MainActivity.Screen.MY_DEVICE, null));
-        button(content, "Advanced runner setup", 0, false, view -> host.navigate(MainActivity.Screen.RUNNER_SETUP, null));
+        button(content, "My devices", R.id.open_my_device, false, view -> host.navigate(CompanionActivity.Screen.MY_DEVICE, null));
+        button(content, "Advanced runner setup", 0, false, view -> host.navigate(CompanionActivity.Screen.RUNNER_SETUP, null));
     }
 
     private JSONObject currentPhone() {
@@ -213,7 +213,7 @@ final class ProviderScreens {
                         host.pairing = result.optJSONObject("pairing");
                         host.render(true);
                         String code = string(host.pairing, "code");
-                        if (!code.isEmpty() && host.screen == MainActivity.Screen.RUNNER_SETUP) {
+                        if (!code.isEmpty() && host.screen == CompanionActivity.Screen.RUNNER_SETUP) {
                             new android.app.AlertDialog.Builder(host).setTitle("Pairing code")
                                 .setMessage(code + "\n\nExpires " + string(host.pairing, "expiresAt"))
                                 .setPositiveButton("Copy pairing code", (dialog, which) -> host.copySensitive("pairing code", code))
@@ -225,7 +225,7 @@ final class ProviderScreens {
             button(content, "Retry connection", 0, false, view -> host.refresh(true));
         }
         button(content, "Runner setup guide", 0, false, view -> host.openPublicPage("/docs/quickstart"));
-        button(content, "Set up later", 0, false, view -> host.navigate(MainActivity.Screen.HOME, null));
+        button(content, "Set up later", 0, false, view -> host.navigate(CompanionActivity.Screen.HOME, null));
 
     }
 
@@ -270,11 +270,11 @@ final class ProviderScreens {
             stopAction(intro, active);
         } else if (host.snapshot != null) {
             button(intro, phone == null ? "Set up this phone" : "Open isolated mode", R.id.open_enrollment, true, view -> {
-                if (phone == null) host.navigate(MainActivity.Screen.ENROLLMENT, null);
+                if (phone == null) host.navigate(CompanionActivity.Screen.ENROLLMENT, null);
                 else host.openWorkRuntime();
             });
             if (phone != null) button(intro, "My devices", R.id.open_my_device, false,
-                view -> host.navigate(MainActivity.Screen.MY_DEVICE, null));
+                view -> host.navigate(CompanionActivity.Screen.MY_DEVICE, null));
         }
 
         LinearLayout chart = ui.card(content);
@@ -283,17 +283,17 @@ final class ProviderScreens {
         ui.add(chart, ui.heading(data == null ? "—" : amount(data, data.optJSONObject("totals"), "settledAtoms"), 29), 2);
         detail(chart, "Devnet test USDC · cumulative earnings", false);
         if (data != null) plot(chart, data, 7, false);
-        chart.setOnClickListener(view -> host.navigate(MainActivity.Screen.EARNINGS, null));
-        button(chart, "View earnings", R.id.home_earnings_chart, false, view -> host.navigate(MainActivity.Screen.EARNINGS, null));
+        chart.setOnClickListener(view -> host.navigate(CompanionActivity.Screen.EARNINGS, null));
+        button(chart, "View earnings", R.id.home_earnings_chart, false, view -> host.navigate(CompanionActivity.Screen.EARNINGS, null));
         if (device != null) {
             LinearLayout deviceInfo = ui.card(content);
             deviceLead(deviceInfo, title(device, "label", "Dedicated device"), status(connection) + " · " + status(readiness));
             button(deviceInfo, "My Device", R.id.open_my_device, false,
-                view -> host.navigate(MainActivity.Screen.MY_DEVICE, string(device, "id")));
+                view -> host.navigate(CompanionActivity.Screen.MY_DEVICE, string(device, "id")));
             detail(deviceInfo, device.optBoolean("marketplaceEligible") ? "Available for matching" : "Marketplace availability inactive", false);
             button(deviceInfo, "Manage availability", 0, false, view -> {
                 host.activitySection = 0;
-                host.navigate(MainActivity.Screen.ACTIVITY, null);
+                host.navigate(CompanionActivity.Screen.ACTIVITY, null);
             });
         }
         JSONArray runs = runs();
@@ -350,7 +350,7 @@ final class ProviderScreens {
             button(card, "Rename phone", 0, false, view -> host.renamePhone(phone));
             button(card, "Unregister phone", 0, false, view -> host.unregisterPhone(phone));
         });
-        button(content, "Set up this phone", R.id.open_enrollment, true, view -> host.navigate(MainActivity.Screen.ENROLLMENT, null));
+        button(content, "Set up this phone", R.id.open_enrollment, true, view -> host.navigate(CompanionActivity.Screen.ENROLLMENT, null));
         section(content, "Advanced runner devices");
         JSONArray devices = devices();
         if (devices == null || devices.length() == 0) {
@@ -362,9 +362,9 @@ final class ProviderScreens {
             }
         });
         if (host.selectedId != null) {
-            button(content, "All my devices", 0, false, view -> host.navigate(MainActivity.Screen.MY_DEVICE, null));
+            button(content, "All my devices", 0, false, view -> host.navigate(CompanionActivity.Screen.MY_DEVICE, null));
         }
-        button(content, "Advanced runner setup", 0, false, view -> host.navigate(MainActivity.Screen.RUNNER_SETUP, null));
+        button(content, "Advanced runner setup", 0, false, view -> host.navigate(CompanionActivity.Screen.RUNNER_SETUP, null));
     }
 
     private void deviceCard(LinearLayout content, JSONObject device) {
@@ -400,7 +400,7 @@ final class ProviderScreens {
                 menu.getMenu().add("Revoke device").setOnMenuItemClickListener(item -> {
                     host.confirm("Revoke device?", "This removes the device from scheduling and requests termination of existing sessions.",
                         "Revoke device", () -> host.perform("Revoking device…", api -> api.delete(ProviderApi.item(MY_DEVICES, id)),
-                            result -> host.navigate(MainActivity.Screen.MY_DEVICE, null), host::statusError, true));
+                            result -> host.navigate(CompanionActivity.Screen.MY_DEVICE, null), host::statusError, true));
                     return true;
                 });
                 menu.show();
@@ -548,7 +548,7 @@ final class ProviderScreens {
             if (run != null) button(card, "Open session", 0, false, view -> host.openRun(run));
             if (invitation != null) button(card, "Find private request", 0, false, view -> {
                 host.activitySection = 0;
-                host.navigate(MainActivity.Screen.ACTIVITY, null);
+                host.navigate(CompanionActivity.Screen.ACTIVITY, null);
             });
             if (string(notification, "readAt").isEmpty()) button(card, "Mark read", 0, false, view ->
                 host.perform("Updating inbox…", api -> api.post(ProviderApi.item("/me/notifications", string(notification, "id")) + "/read",
@@ -627,7 +627,7 @@ final class ProviderScreens {
         if (!runId.isEmpty() && ProviderApi.find(runs(), runId) != null) {
             button(content, "Open session", 0, false, view -> host.openRun(ProviderApi.find(runs(), runId)));
         }
-        button(content, "Back to Activity", 0, false, view -> host.navigate(MainActivity.Screen.ACTIVITY, null));
+        button(content, "Back to Activity", 0, false, view -> host.navigate(CompanionActivity.Screen.ACTIVITY, null));
     }
 
     private void publicJob(LinearLayout content, JSONObject job) {
@@ -659,9 +659,9 @@ final class ProviderScreens {
             button(content, "Decline offer", 0, false, view -> host.perform("Declining offer…", api ->
                 api.post(ProviderApi.item(ProviderApi.MARKETPLACE, string(job, "id")) + "/decline",
                     new JSONObject().put("deviceId", host.selectedOfferDeviceId)),
-                result -> host.navigate(MainActivity.Screen.ACTIVITY, null), host::statusError, true));
+                result -> host.navigate(CompanionActivity.Screen.ACTIVITY, null), host::statusError, true));
         }
-        button(content, "Back to Activity", 0, false, view -> host.navigate(MainActivity.Screen.ACTIVITY, null));
+        button(content, "Back to Activity", 0, false, view -> host.navigate(CompanionActivity.Screen.ACTIVITY, null));
     }
 
     private void invitationAction(JSONObject invitation, String action) {
@@ -747,7 +747,7 @@ final class ProviderScreens {
         }
         forEach(events, event -> detail(timeline, title(event, "type", "Event") + " · " + string(event, "at"), false));
         button(content, "Refresh session", 0, false, view -> host.refresh(true));
-        button(content, "Back to Activity", 0, false, view -> host.navigate(MainActivity.Screen.ACTIVITY, null));
+        button(content, "Back to Activity", 0, false, view -> host.navigate(CompanionActivity.Screen.ACTIVITY, null));
     }
 
     private void showVerification(LinearLayout content, JSONObject run) {
@@ -857,8 +857,8 @@ final class ProviderScreens {
     private JSONObject earningsData() {
         if (host.snapshot == null) return null;
         JSONObject data = host.snapshot.earnings;
-        int days = host.screen == MainActivity.Screen.HOME ? 30 : host.earningsDays;
-        String scope = host.screen == MainActivity.Screen.EARNINGS && host.runnerEarnings ? "runner" : "account";
+        int days = host.screen == CompanionActivity.Screen.HOME ? 30 : host.earningsDays;
+        String scope = host.screen == CompanionActivity.Screen.EARNINGS && host.runnerEarnings ? "runner" : "account";
         return data != null && data.optInt("days") == days && scope.equals(data.optString("scope")) ? data : null;
     }
 
@@ -961,7 +961,7 @@ final class ProviderScreens {
         }
         section(content, "Account and preferences");
         LinearLayout preferences = ui.card(content);
-        button(preferences, "My devices", R.id.open_my_device, false, view -> host.navigate(MainActivity.Screen.MY_DEVICE, null));
+        button(preferences, "My devices", R.id.open_my_device, false, view -> host.navigate(CompanionActivity.Screen.MY_DEVICE, null));
         button(preferences, "Notification preferences", 0, false, view -> host.notificationPreferences());
         button(preferences, "Privacy and consent", 0, false, view -> new android.app.AlertDialog.Builder(host)
             .setTitle("Privacy and consent")
