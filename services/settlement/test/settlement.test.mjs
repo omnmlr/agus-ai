@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateKeyPairSigner, getBase58Decoder, signBytes } from '@solana/kit';
+import { compileTransaction, createNoopSigner, generateKeyPairSigner, getBase58Decoder, getBase64EncodedWireTransaction, signBytes } from '@solana/kit';
 import { ASSOCIATED_TOKEN_PROGRAM_ADDRESS, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import {
-  associatedTokenAccount, assertFinalizedTransfer, assertSignature, createDevnetChain, createFundingTransaction, DEVNET,
+  associatedTokenAccount, assertFinalizedTransfer, assertSignature, createCampaignFundingTransaction, createDevnetChain, createFundingTransaction, DEVNET,
   settlementMemo, signTransfer,
 } from '../chain.mjs';
+import { validateSignedFunding } from '../campaign-chain.mjs';
 import { createSettlementService } from '../index.mjs';
 import { createPayoutWalletChallenge, verifyPayoutWalletProof } from '../wallet-proof.mjs';
 
@@ -288,4 +289,26 @@ test('official instruction codecs produce signed Devnet funding and payout wire 
     payer: operator.address, recipient: payee.address, amountAtoms, memo: settlementMemo(terms.reference), afterSlot: 10, createRecipientAccount: true,
   });
   assert.equal(receipt.amountAtoms, amountAtoms);
+});
+
+
+test('wallet funding accepts exactly the authorized quote message and its verified signature', async () => {
+  const lifetime = { blockhash: DEVNET.genesis, lastValidBlockHeight: 99n };
+  const revisionSha256 = 'af'.repeat(32);
+  const quote = {
+    funder: buyer.address, deposit: operator.address, network: DEVNET, revisionSha256, amountAtoms,
+    expiresAt: Date.now() + 60_000, memo: 'agus:campaign:funding:v1:328bf4d0-ddaf-49fe-8a19-625309235411:' + revisionSha256,
+    source: await associatedTokenAccount(buyer.address), destination: await associatedTokenAccount(operator.address),
+  };
+  const unsigned = getBase64EncodedWireTransaction(compileTransaction(
+    await createCampaignFundingTransaction(quote, lifetime, createNoopSigner(buyer.address))));
+  const approved = await signTransfer(await createCampaignFundingTransaction(quote, lifetime, buyer));
+  assert.equal(await validateSignedFunding(unsigned, approved.signedTransaction, quote.funder), approved.signature);
+  await assert.rejects(validateSignedFunding(unsigned, approved.signedTransaction, stranger.address), code('BAD_FUNDING_TRANSACTION'));
+  await assert.rejects(validateSignedFunding(unsigned, unsigned, quote.funder), code('BAD_FUNDING_TRANSACTION'));
+  const different = await signTransfer(await createCampaignFundingTransaction({ ...quote, amountAtoms: '1' }, lifetime, buyer));
+  await assert.rejects(validateSignedFunding(unsigned, different.signedTransaction, quote.funder), code('BAD_FUNDING_TRANSACTION'));
+  const tampered = Buffer.from(approved.signedTransaction, 'base64');
+  tampered[1] ^= 1;
+  await assert.rejects(validateSignedFunding(unsigned, tampered.toString('base64'), quote.funder), code('BAD_FUNDING_TRANSACTION'));
 });

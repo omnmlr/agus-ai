@@ -10,7 +10,8 @@ const fundingLifetimeMs = 30 * 60_000;
 const retryIntervalMs = 5_000;
 
 function escrowView(escrow) {
-  return escrow ? { quote: escrow.quote, funding: escrow.funding ?? null, refund: publicTransfer(escrow.refund) } : null;
+  return escrow ? { quote: escrow.quote, funding: escrow.funding ?? null, refund: publicTransfer(escrow.refund),
+    ...(escrow.fundingIntent?.signature && { fundingSignature: escrow.fundingIntent.signature }) } : null;
 }
 
 function matchingConfiguration(chain, quote) {
@@ -207,7 +208,7 @@ export async function escrowRoute({ services, route, method, input }) {
   if (resource === 'campaigns' && method === 'GET' && !suffix) {
     return execute((state, user) => ({ escrow: escrowView(ownCampaign(state, user, id).escrow) }));
   }
-  missing(method === 'POST' && (resource === 'campaigns' ? ['quote', 'verify', 'refund'].includes(suffix) : !suffix), 'Route');
+  missing(method === 'POST' && (resource === 'campaigns' ? ['quote', 'verify', 'refund', 'transaction', 'submit'].includes(suffix) : !suffix), 'Route');
   if (!chain) return execute(() => requireCondition(false, 'Funded campaign settlement is disabled', 'campaign_settlement_unavailable', 503));
 
   if (resource === 'campaigns' && suffix === 'quote') {
@@ -243,17 +244,75 @@ export async function escrowRoute({ services, route, method, input }) {
       return { escrow: escrowView(campaign.escrow) };
     });
   }
+  if (resource === 'campaigns' && ['transaction', 'submit'].includes(suffix)) {
+    const submitting = suffix === 'submit';
+    exact(input, submitting ? ['signedTransaction'] : [], 'campaign wallet funding');
+    const load = (state, user) => {
+      const campaign = ownCampaign(state, user, id);
+      const escrow = campaign.escrow;
+      missing(escrow, 'Funding quote');
+      matchingConfiguration(chain, escrow.quote);
+      return { campaign, escrow };
+    };
+    const { campaign, escrow } = await execute(load);
+    const { quote, funding, fundingIntent } = escrow;
+    if (funding) return { escrow: escrowView(escrow) };
+    requireCondition(chain.fundingTransaction, 'Wallet funding requires Devnet', 'campaign_settlement_unavailable', 503);
+    const checkWindow = (draft, currentQuote, now) => conflict(draft.state === 'draft' && currentQuote.expiresAt > now,
+      'The campaign quote is outside its funding window', 'quote_expired');
+
+    if (!submitting) {
+      if (fundingIntent?.signature) return { escrow: escrowView(escrow) };
+      checkWindow(campaign, quote, config.now());
+      const height = await chainRead(() => chain.fundingBlockHeight());
+      const fresh = fundingIntent?.lastValidBlockHeight > height + 15
+        ? fundingIntent : await chainRead(() => chain.fundingTransaction(quote));
+      return execute((state, user, now) => {
+        const { campaign: draft, escrow: current } = load(state, user);
+        if (current.funding || current.fundingIntent?.signature) return { escrow: escrowView(current) };
+        checkWindow(draft, current.quote, now);
+        if (!(current.fundingIntent?.lastValidBlockHeight > height + 15)) current.fundingIntent = fresh;
+        return { escrow: escrowView(current), transaction: current.fundingIntent.unsignedTransaction };
+      });
+    }
+
+    missing(fundingIntent, 'Funding transaction');
+    const signedTransaction = input.signedTransaction ?? fundingIntent.signedTransaction;
+    const signature = await chainRead(() => chain.validateSignedFunding(
+      fundingIntent.unsignedTransaction, signedTransaction, quote.funder));
+    const planned = await execute((state, user, now) => {
+      const { campaign: draft, escrow: current } = load(state, user);
+      if (current.funding) return { escrow: escrowView(current) };
+      const intent = current.fundingIntent;
+      conflict(intent.unsignedTransaction === fundingIntent.unsignedTransaction
+        && (!intent.signature || intent.signature === signature), 'The funding transaction changed', 'funding_transaction_changed');
+      checkWindow(draft, current.quote, now);
+      intent.signature = signature;
+      intent.signedTransaction = signedTransaction;
+      return { escrow: escrowView(current), broadcast: true };
+    });
+    if (planned.broadcast) {
+      // A lost response leaves the same signature available for reconciliation and rebroadcast.
+      await chainRead(() => chain.broadcast({ signature, signedTransaction }));
+    }
+    return { escrow: planned.escrow };
+  }
   if (resource === 'campaigns' && suffix === 'verify') {
     exact(input, ['signature'], 'campaign funding proof');
     const escrow = await execute((state, user) => ownCampaign(state, user, id).escrow);
     missing(escrow, 'Funding quote');
     matchingConfiguration(chain, escrow.quote);
+    conflict(!escrow.fundingIntent?.signature || escrow.fundingIntent.signature === input.signature,
+      'Reconcile the previously authorized funding transaction', 'funding_transaction_changed');
     if (!escrow.funding) {
       const funding = await chainRead(() => chain.verifyFunding(input.signature, escrow.quote));
       return execute((state, user) => {
         const current = ownCampaign(state, user, id).escrow;
         conflict(current.quote.reference === escrow.quote.reference, 'Funding quote changed');
+        conflict(!current.fundingIntent?.signature || current.fundingIntent.signature === input.signature,
+          'Reconcile the previously authorized funding transaction', 'funding_transaction_changed');
         current.funding ??= funding;
+        delete current.fundingIntent;
         conflict(current.funding.signature === input.signature, 'A different finalized funding transfer is pinned');
         return { escrow: escrowView(current) };
       });
@@ -292,17 +351,35 @@ export async function escrowRoute({ services, route, method, input }) {
 export function campaignEarnings(state, user) {
   const entries = Object.values(state.compensation).filter(entry => entry.contributorId === user.id);
   const assets = new Map();
+  function asset(network) {
+    const key = network.genesis + ':' + network.mint;
+    if (!assets.has(key)) assets.set(key, { network, pendingReviewAtoms: 0n, earnedAtoms: 0n, processingAtoms: 0n,
+      finalizedAtoms: 0n, failedAtoms: 0n, reviewAtoms: 0n });
+    return assets.get(key);
+  }
+  for (const assignment of Object.values(state.assignments)) {
+    const terms = assignment.terms.compensation;
+    if (terms && assignment.attempt?.contributorId === user.id && !own(state.compensation, assignment.id)
+      && ['submitted', 'needs_revision'].includes(assignment.state)) {
+      asset(terms.network).pendingReviewAtoms += BigInt(terms.amountAtoms);
+    }
+  }
   for (const entry of entries) {
     if (!entry.amountAtoms) continue;
-    const key = entry.network.genesis + ':' + entry.network.mint;
-    if (!assets.has(key)) assets.set(key, { network: entry.network, pendingAtoms: 0n, finalizedAtoms: 0n, reviewAtoms: 0n });
-    const row = assets.get(key);
-    const bucket = ({ finalized: 'finalizedAtoms', needs_review: 'reviewAtoms' })[entry.payout?.state] ?? 'pendingAtoms';
-    row[bucket] += BigInt(entry.amountAtoms);
+    const bucket = ({
+      finalized: 'finalizedAtoms', ready: 'processingAtoms', submitted_or_unknown: 'processingAtoms',
+      needs_review: entry.payout?.reason === 'finalized_failure' ? 'failedAtoms' : 'reviewAtoms',
+    })[entry.payout?.state] ?? 'earnedAtoms';
+    asset(entry.network)[bucket] += BigInt(entry.amountAtoms);
   }
-  const funded = [...assets.values()].map(({ network, pendingAtoms, finalizedAtoms, reviewAtoms }) => ({
-    network, pendingAtoms: pendingAtoms.toString(), finalizedAtoms: finalizedAtoms.toString(), reviewAtoms: reviewAtoms.toString(),
+  const funded = [...assets.values()].map(({ network, reviewAtoms, failedAtoms, ...totals }) => ({
+    network,
+    ...Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, value.toString()])),
+    pendingAtoms: (totals.earnedAtoms + totals.processingAtoms).toString(),
+    reviewAtoms: (reviewAtoms + failedAtoms).toString(), failedAtoms: failedAtoms.toString(),
+    reconciliationAtoms: reviewAtoms.toString(),
   }));
   return { earnings: { asset: 'TEST_UNITS', transferable: false,
-    testUnits: entries.reduce((sum, entry) => sum + entry.testUnits, 0), records: entries.map(publicObligation), funded } };
+    testUnits: entries.reduce((sum, entry) => sum + entry.testUnits, 0),
+    records: entries.sort((left, right) => right.acceptedAt - left.acceptedAt).map(publicObligation), funded } };
 }

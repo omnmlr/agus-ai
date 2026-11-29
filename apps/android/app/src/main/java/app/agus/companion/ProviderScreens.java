@@ -847,9 +847,38 @@ final class ProviderScreens {
                 if (network == null) return;
                 String label = "devnet".equals(network.optString("cluster")) ? "Devnet test USDC" : "Localnet test SPL";
                 detail(card, label, false);
-                detail(card, "Finalized · " + amount(network, row, "finalizedAtoms"), false);
-                detail(card, "Pending · " + amount(network, row, "pendingAtoms"), false);
-                detail(card, "Under review · " + amount(network, row, "reviewAtoms"), false);
+                detail(card, "Pending work review · " + amount(network, row, "pendingReviewAtoms"), false);
+                if (row.has("earnedAtoms")) {
+                    detail(card, "Earned · " + amount(network, row, "earnedAtoms"), false);
+                    detail(card, "Pending settlement · " + amount(network, row, "processingAtoms"), false);
+                    detail(card, "Failed settlement · " + amount(network, row, "failedAtoms"), false);
+                    detail(card, "Settlement under review · " + amount(network, row, "reconciliationAtoms"), false);
+                } else {
+                    detail(card, "Pending settlement · " + amount(network, row, "pendingAtoms"), false);
+                    detail(card, "Settlement under review · " + amount(network, row, "reviewAtoms"), false);
+                }
+                detail(card, "Finalized payouts · " + amount(network, row, "finalizedAtoms"), false);
+            });
+            forEach(campaign.optJSONArray("records"), entry -> {
+                JSONObject network = entry.optJSONObject("network");
+                if (network == null) return;
+                JSONObject payout = entry.optJSONObject("payout");
+                String label = switch (string(payout, "state")) {
+                    case "finalized" -> "Finalized payout";
+                    case "needs_review" -> "finalized_failure".equals(string(payout, "reason"))
+                        ? "Failed settlement" : "Settlement under review";
+                    case "ready", "submitted_or_unknown" -> "Pending settlement";
+                    default -> "Earned";
+                };
+                LinearLayout item = ui.card(content);
+                ui.add(item, ui.heading(label, 17), 0);
+                detail(item, amount(network, entry, "amountAtoms"), false);
+                named(item, "Assignment", entry, "assignmentId");
+                String signature = string(payout, "signature");
+                if ("devnet".equals(string(network, "cluster")) && "finalized".equals(string(payout, "state"))
+                    && !signature.isEmpty()) {
+                    button(item, "View payout on Solana Explorer", 0, false, view -> host.openDevnetExplorer(signature));
+                }
             });
         }
     }
@@ -1007,6 +1036,7 @@ final class ProviderScreens {
             detail(card, host.walletAddress, true);
             detail(card, "Verified " + host.walletVerifiedAt, false);
             button(card, "Copy verified address", 0, false, view -> host.copy("Devnet address", host.walletAddress));
+            button(card, "View address on Solana Explorer", 0, false, view -> host.openDevnetWallet(host.walletAddress));
             button(card, "Disconnect payout wallet", 0, false, view -> host.disconnectWallet());
         }
         if (host.walletStatus != null) detail(card, host.walletStatus, false);

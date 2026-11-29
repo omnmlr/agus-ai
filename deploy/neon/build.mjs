@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { campaignWalletBundle, campaignWalletPath } from '../../apps/web/scripts/campaign-wallet-bundle.mjs';
 import { generatedAssets } from '../../apps/web/scripts/site.mjs';
 import { contentType } from '../../apps/web/scripts/asset-paths.mjs';
 
@@ -22,6 +23,7 @@ for (const file of paths) {
   entries.push([url, type, (await readFile(file)).toString('base64')]);
 }
 for (const [url, content] of generatedAssets()) entries.push([url, contentType(url), Buffer.from(content).toString('base64')]);
+entries.push([campaignWalletPath, contentType(campaignWalletPath), Buffer.from(await campaignWalletBundle()).toString('base64')]);
 if (!entries.some(([url]) => url === '/index.html')) throw new Error('Public entry page is missing.');
 
 await mkdir(destination, { recursive: true });

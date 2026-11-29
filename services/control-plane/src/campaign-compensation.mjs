@@ -44,6 +44,14 @@ export function sumCampaignFunds(tasks) {
   return total.toString();
 }
 
+export function campaignBudget(input, allocatedAtoms) {
+  if (input === undefined) return allocatedAtoms;
+  const budget = atoms(input);
+  requireCondition(BigInt(allocatedAtoms) > 0n && budget >= BigInt(allocatedAtoms),
+    'The prize pool must cover all paid assignments');
+  return budget.toString();
+}
+
 export function pinnedPayout(user, campaign) {
   const { payoutWallet, payoutWalletVerifiedAt } = user;
   const quote = campaign.escrow?.quote;

@@ -1,6 +1,10 @@
-import { address, createSolanaRpc } from '@solana/kit';
 import {
-  assertFinalizedTransfer, assertSignature, associatedTokenAccount, connectDevnet, createSettlementChain,
+  address, compileTransaction, createNoopSigner, createSolanaRpc, getBase58Decoder,
+  getBase64EncodedWireTransaction, getPublicKeyFromAddress, getTransactionDecoder, verifySignature,
+} from '@solana/kit';
+import {
+  assertFinalizedTransfer, assertSignature, associatedTokenAccount, connectDevnet, createCampaignFundingTransaction, createSettlementChain,
+  sendRpc,
   DEVNET, readKeypair,
 } from './chain.mjs';
 import { SettlementError } from './errors.mjs';
@@ -31,6 +35,17 @@ export async function campaignChainFromEnv(env, { persistent, pilot }) {
   return {
     ...chain, network, depositWallet: payer.address,
     tokenAccount: wallet => associatedTokenAccount(wallet, network),
+    fundingTransaction: cluster === 'devnet' ? async quote => {
+      await chain.quoteWindow();
+      const { value: lifetime } = await sendRpc(connection.getLatestBlockhash({ commitment: 'finalized' }));
+      const transaction = compileTransaction(await createCampaignFundingTransaction(quote, lifetime, createNoopSigner(quote.funder)));
+      return { unsignedTransaction: getBase64EncodedWireTransaction(transaction),
+        lastValidBlockHeight: Number(lifetime.lastValidBlockHeight) };
+    } : null,
+    async fundingBlockHeight() {
+      return Number(await sendRpc(connection.getBlockHeight({ commitment: 'finalized' })));
+    },
+    validateSignedFunding,
     verifyFunding(signature, quote) { return inspectFunding(this, signature, quote); },
     inspect: async (signature, expected, height) => {
       assertSignature(signature);
@@ -51,4 +66,25 @@ export async function inspectFunding(chain, signature, quote) {
     throw new SettlementError('FUNDING_UNCONFIRMED', 'The authorized funding transfer has no successful finalized proof.');
   }
   return funding.receipt;
+}
+
+export async function validateSignedFunding(unsigned, signed, funder) {
+  try {
+    if (typeof signed !== 'string' || signed.length > 1644) throw new Error('Invalid transaction size');
+    const bytes = Buffer.from(signed, 'base64');
+    if (bytes.toString('base64') !== signed) throw new Error('Invalid transaction encoding');
+    const decoder = getTransactionDecoder();
+    const transaction = decoder.decode(bytes);
+    const expected = decoder.decode(Buffer.from(unsigned, 'base64'));
+    const signature = transaction.signatures[funder];
+    if (Object.keys(transaction.signatures).length !== 1 || !signature
+      || !Buffer.from(transaction.messageBytes).equals(expected.messageBytes)
+      || getBase64EncodedWireTransaction(transaction) !== signed
+      || !await verifySignature(await getPublicKeyFromAddress(funder), signature, transaction.messageBytes)) {
+      throw new Error('Wallet did not authorize the original transaction');
+    }
+    return getBase58Decoder().decode(signature);
+  } catch {
+    throw new SettlementError('BAD_FUNDING_TRANSACTION', 'Sign the exact AGUS funding transaction with the quoted wallet.', 400);
+  }
 }

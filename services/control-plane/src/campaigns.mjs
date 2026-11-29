@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { offerPublicDemonstration } from './public-demonstration.mjs';
-import { mayDispute, paymentTerms, pinnedPayout, publicObligation, recordObligation, sumCampaignFunds } from './campaign-compensation.mjs';
+import { campaignBudget, disputeDeadline, mayDispute, paymentTerms, pinnedPayout, publicObligation, recordObligation, sumCampaignFunds } from './campaign-compensation.mjs';
 import { evidenceExpiresAt, purgeExpiredCampaignEvidence } from './campaign-retention.mjs';
 import { createRun, getOwned, notice, publicRun, requestStop, terminal } from './domain.mjs';
 import { refreshLifecycles } from './person-routes.mjs';
@@ -84,10 +84,11 @@ function normalizeTask(state, user, input, projectId, config) {
 }
 
 function revision(state, user, input, config, now) {
-  exact(input, ['projectId', 'title', 'objective', 'tasks', 'deadlineAt', 'budgetTestUnits', 'retentionDays', 'visibility', 'contributorIds'], 'campaign');
+  exact(input, ['projectId', 'title', 'objective', 'tasks', 'deadlineAt', 'budgetTestUnits', 'prizePoolAtoms', 'retentionDays', 'visibility', 'contributorIds'], 'campaign');
   const project = getOwned(state.projects, input.projectId, user, 'Project');
   const tasks = array(input.tasks, 'task list', 12).map(task => normalizeTask(state, user, task, project.id, config));
-  const fundingAmountAtoms = sumCampaignFunds(tasks);
+  const allocatedAtoms = sumCampaignFunds(tasks);
+  const fundingAmountAtoms = campaignBudget(input.prizePoolAtoms, allocatedAtoms);
   const slots = tasks.reduce((count, task) => count + task.count, 0);
   requireCondition(slots > 0 && slots <= 24, 'Choose between one and 24 coverage slots');
   const budget = integer(input.budgetTestUnits ?? 0, 0, 24_000_000, 'campaign budget');
@@ -115,6 +116,7 @@ function revision(state, user, input, config, now) {
     projectId: project.id, title: text(input.title, 'campaign title', 100), objective: text(input.objective, 'objective', 1_000),
     deadlineAt: integer(input.deadlineAt, now + minutes, now + 30 * 86_400_000, 'deadline'),
     tasks, budgetTestUnits: budget, ...(fundingAmountAtoms !== '0' && { fundingAmountAtoms }),
+    ...(input.prizePoolAtoms !== undefined && { prizePoolAtoms: fundingAmountAtoms }),
     retentionDays: integer(input.retentionDays ?? 7, 1, 30, 'retention period'),
   };
   return { ...value, sha256: digest(stableJson(value)) };
@@ -462,6 +464,28 @@ export function reviewSubmission(state, user, id, input, now) {
   return { assignment: assignmentView(state, assignment, user, now) };
 }
 
+function campaignFundingTotals(state, campaign, assignments, now) {
+  const { quote, funding, refund } = campaign.escrow ?? {};
+  if (!funding) return null;
+  let reserved = 0n;
+  let earned = 0n;
+  let paid = 0n;
+  for (const assignment of assignments) {
+    const obligation = own(state.compensation, assignment.id);
+    if (obligation?.amountAtoms) {
+      if (obligation.payout?.state === 'finalized') paid += BigInt(obligation.amountAtoms);
+      else earned += BigInt(obligation.amountAtoms);
+    } else if (assignment.terms.compensation && (!immutableStates.includes(assignment.state)
+      || assignment.dispute?.state === 'open'
+      || (assignment.dispute?.state !== 'resolved' && disputeDeadline(state, assignment) > now))) {
+      reserved += BigInt(assignment.terms.compensation.amountAtoms);
+    }
+  }
+  const remaining = BigInt(quote.amountAtoms) - reserved - earned - paid - BigInt(refund?.amountAtoms ?? 0);
+  return { reservedAtoms: reserved.toString(), earnedAtoms: earned.toString(), paidAtoms: paid.toString(),
+    remainingAtoms: remaining.toString() };
+}
+
 export function campaignReport(state, user, id, now) {
   const campaign = ownCampaign(state, user, id);
   const entries = campaign.assignmentIds.map(assignmentId => state.assignments[assignmentId]);
@@ -491,6 +515,7 @@ export function campaignReport(state, user, id, now) {
       findingSha256: entry.attempt.submissions.at(-1).sha256 }];
   });
   return { report: { campaign: campaignView(campaign), cells, findings,
+    fundingTotals: campaignFundingTotals(state, campaign, entries, now),
     reservedTestUnits: entries.filter(entry => !immutableStates.includes(entry.state)).reduce((sum, entry) => sum + entry.terms.testUnits, 0),
     acceptedTestUnits: entries.reduce((sum, entry) => sum + (state.compensation[entry.id]?.testUnits ?? 0), 0),
     assignments: entries.map(entry => assignmentView(state, entry, user, now)) } };

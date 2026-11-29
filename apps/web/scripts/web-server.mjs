@@ -3,6 +3,7 @@ import { createServer, request as requestHttp } from 'node:http';
 import { request as requestHttps } from 'node:https';
 
 import { assetPath, contentType, webPolicies } from './asset-paths.mjs';
+import { campaignWalletBundle, campaignWalletPath } from './campaign-wallet-bundle.mjs';
 import { generatedAssets } from './site.mjs';
 
 const hopByHop = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade'];
@@ -43,6 +44,7 @@ export function createWebServer({ upstream, directory, pages = generatedAssets()
   if (!['http:', 'https:'].includes(controlPlane.protocol) || controlPlane.pathname !== '/' || controlPlane.username || controlPlane.password || controlPlane.search || controlPlane.hash) {
     throw new Error('CONTROL_PLANE_ORIGIN must be an HTTP or HTTPS origin.');
   }
+  let walletBundle;
   return createServer(async (request, response) => {
     if (!request.url?.startsWith('/') || request.url.startsWith('//')) {
       response.writeHead(400).end('Invalid request path.');
@@ -68,6 +70,10 @@ export function createWebServer({ upstream, directory, pages = generatedAssets()
     }
     const file = assetPath(pathname);
     const read = async path => {
+      if (pages && path === campaignWalletPath) {
+        walletBundle ??= campaignWalletBundle().catch(error => { walletBundle = undefined; throw error; });
+        return await walletBundle;
+      }
       if (pages?.has(path)) return Buffer.from(pages.get(path));
       if (!path || !contentType(path)) return null;
       try {

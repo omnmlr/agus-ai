@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { tokenAtoms } from '../public/campaigns.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -116,4 +117,12 @@ test('web serves both entry points and preserves scoped authorization and bytes 
   const missing = await fetch(`${origin}/package.json`);
   assert.equal(missing.status, 404);
   assert.match(await missing.text(), /This page couldn’t be found/);
+});
+
+
+test('prize-pool inputs preserve six decimal places and the SPL u64 limit', () => {
+  assert.equal(tokenAtoms('0.000001'), '1');
+  assert.equal(tokenAtoms('1.700000'), '1700000');
+  assert.equal(tokenAtoms('18446744073709.551615'), '18446744073709551615');
+  for (const value of ['0.0000001', '1e2', '-1', '18446744073709.551616']) assert.throws(() => tokenAtoms(value));
 });

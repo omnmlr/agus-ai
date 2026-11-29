@@ -34,7 +34,12 @@ export function configFromEnv(env) {
   if (env.AGUS_IDEMPOTENCY_SECRET && env.AGUS_IDEMPOTENCY_SECRET.length < 24) {
     throw new Error('AGUS_IDEMPOTENCY_SECRET must contain at least 24 characters when configured');
   }
+  const pollarKey = env.AGUS_POLLAR_PUBLISHABLE_KEY;
+  if (pollarKey && !/^pub_testnet_[A-Za-z0-9_-]+$/.test(pollarKey)) {
+    throw new Error('AGUS_POLLAR_PUBLISHABLE_KEY requires a Pollar testnet publishable key');
+  }
   return {
+    pollarKey,
     databaseUrl: env.AGUS_DATABASE_URL,
     allowLegacyPool: env.AGUS_ALLOW_LEGACY_POOL === '1' || (!production && env.AGUS_ALLOW_LEGACY_POOL !== '0'),
     directory: env.AGUS_LOCAL_DATA_DIR,

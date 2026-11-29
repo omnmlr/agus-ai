@@ -22,7 +22,9 @@ WORKDIR /src/apps/web
 COPY apps/web/ ./
 COPY packages/developer-client/openapi.json /src/packages/developer-client/openapi.json
 COPY docs/phase-2-3/evidence/devnet-2026-11-28/receipt-private.json docs/phase-2-3/evidence/devnet-2026-11-28/sas-attestation.json /src/docs/phase-2-3/evidence/devnet-2026-11-28/
-RUN npm run build
+RUN --mount=type=secret,id=proxy_ca,target=/run/secrets/proxy_ca,required=false \
+    if test -f /run/secrets/proxy_ca; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; \
+    npm ci --no-audit --no-fund && npm run build
 
 FROM caddy:2.11.2-alpine@sha256:834468128c7696cec0ceea6172f7d692daf645ae51983ca76e39da54a97c570d AS web
 RUN setcap -r /usr/bin/caddy

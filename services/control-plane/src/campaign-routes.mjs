@@ -28,7 +28,9 @@ export function campaignRoute(state, user, route, method, input, config, now, re
     missing(pilotPublisher(config.pilot, user.id), 'Campaign publishing');
     if (!id && method === 'GET') {
       return { campaigns: Object.values(state.campaigns).filter(entry => entry.ownerId === user.id)
-        .slice(-50).reverse().map(campaignView), fundingNetwork: config.campaignChain?.network ?? null };
+        .slice(-50).reverse().map(campaignView), fundingNetwork: config.campaignChain?.network ?? null,
+        walletFunding: Boolean(config.campaignChain?.fundingTransaction),
+        ...(config.campaignChain?.fundingTransaction && config.pollarKey && { pollarKey: config.pollarKey }) };
     }
     if (!id && method === 'POST') {
       const record = idempotencyRecord({ state, user, route: 'campaigns', rawKey: requestKey, body: input,

@@ -946,13 +946,19 @@ public class CompanionActivity extends ComponentActivity {
     }
 
     void openDevnetExplorer(String signature) {
-        if (signature.matches("[1-9A-HJ-NP-Za-km-z]{64,90}")) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://explorer.solana.com/tx/" + signature + "?cluster=devnet")));
-            } catch (ActivityNotFoundException missing) {
-                statusError("A browser is required to open Solana Explorer.");
-            }
+        if (signature.matches("[1-9A-HJ-NP-Za-km-z]{64,88}")) openExplorer("tx/" + signature);
+    }
+
+    void openDevnetWallet(String address) {
+        if (address != null && address.matches("[1-9A-HJ-NP-Za-km-z]{32,44}")) openExplorer("address/" + address);
+    }
+
+    private void openExplorer(String route) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://explorer.solana.com/" + route + "?cluster=devnet")));
+        } catch (ActivityNotFoundException missing) {
+            statusError("A browser is required to open Solana Explorer.");
         }
     }
 

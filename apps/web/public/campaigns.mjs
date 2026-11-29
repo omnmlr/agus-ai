@@ -3,6 +3,17 @@ import { decimalAtoms, escape } from './views.mjs';
 const e = escape;
 const options = (values, selected) => values.map(([value, title]) =>
   `<option value="${e(value)}"${value === selected ? ' selected' : ''}>${e(title)}</option>`).join('');
+const maxAtoms = 2n ** 64n - 1n;
+const decimalPattern = '[0-9]+([.][0-9]{1,6})?';
+
+export function tokenAtoms(value) {
+  const match = /^(0|[1-9][0-9]{0,13})(?:[.]([0-9]{1,6}))?$/.exec(value.trim());
+  if (!match) throw new Error('Enter a token amount with up to six decimal places.');
+  const result = BigInt(match[1]) * 1_000_000n + BigInt((match[2] ?? '').padEnd(6, '0'));
+  if (result > maxAtoms) throw new Error('The amount exceeds the token limit.');
+  return result.toString();
+}
+
 const kinds = [
   ['phone_human:human_test', 'Attended human test'],
   ['phone_human:human_demonstration', 'Human demonstration'],
@@ -61,8 +72,8 @@ export function campaignTask(builds, task = {}, fundingNetwork = null) {
           <label class="field">Nontransferable test units<input name="testUnits" type="number" min="0" max="1000000" value="${e(task.testUnits ?? 0)}"></label>
           <label class="field">Partial test units after cleanup<input name="stopTestUnits" type="number" min="0" max="1000000" value="${e(task.stopTestUnits ?? 0)}"></label>
         </div>
-        ${fundingNetwork ? `<div class="field-row"><label class="field">${e(assetLabel(fundingNetwork))} atoms<input name="amountAtoms" inputmode="numeric" pattern="[1-9][0-9]{0,19}" value="${e(task.compensation?.amountAtoms ?? '')}"></label>
-        <label class="field">Partial payment atoms after cleanup<input name="partialAtoms" inputmode="numeric" pattern="0|[1-9][0-9]{0,19}" value="${e(task.compensation?.partialAtoms ?? '')}"></label></div><p class="subtle">Choose one compensation asset per task.</p>` : ''}
+        ${fundingNetwork ? `<div class="field-row"><label class="field">Reward per accepted assignment (${e(assetLabel(fundingNetwork))})<input name="reward" inputmode="decimal" pattern="${decimalPattern}" value="${e(decimalAtoms(task.compensation?.amountAtoms, fundingNetwork.decimals) ?? '')}"></label>
+        <label class="field">Partial payment after cleanup<input name="partialReward" inputmode="decimal" pattern="${decimalPattern}" value="${e(decimalAtoms(task.compensation?.partialAtoms, fundingNetwork.decimals) ?? '')}"></label></div><p class="subtle">Choose one compensation asset per task.</p>` : ''}
         <label><input type="checkbox" name="training"${task.trainingEligible ? ' checked' : ''}> Permit separate training rights review</label>
       </div>
     </details>
@@ -77,17 +88,21 @@ function displayBuilder(projects, builds, campaign, fundingNetwork) {
   const projectId = draft?.projectId ?? projectsWithBuilds[0].id;
   return `<section class="panel campaign-builder"><h2>${campaign ? 'Revise draft' : 'Create campaign draft'}</h2>
     <form id="campaign-form" class="form-stack">
-      <fieldset class="form-stack"><legend>1. Scope</legend>
+      <fieldset class="form-stack"><legend>Scope</legend>
         <div class="field-row"><label class="field">Project<select name="projectId">${options((draft ? projectsWithBuilds.filter(project => project.id === projectId) : projectsWithBuilds).map(project => [project.id, project.name]), projectId)}</select></label>
         <label class="field">Title<input name="title" required maxlength="100" value="${e(draft?.title ?? '')}"></label></div>
         <label class="field">Objective<textarea name="objective" maxlength="1000" required>${e(draft?.objective ?? '')}</textarea></label>
       </fieldset>
       <section class="campaign-form-section">
-        <h3>2. Coverage</h3><p class="subtle">Choose an execution lane for each task. The campaign uses the structured outcome rubric for reviews.</p>
+        <h3>Coverage</h3><p class="subtle">Choose an execution lane for each task. The campaign uses the structured outcome rubric for reviews.</p>
         <div id="campaign-tasks">${(draft?.tasks ?? [{}]).map(task => campaignTask(builds.filter(build => build.projectId === projectId), task, fundingNetwork)).join('')}</div>
         <button type="button" class="button button-outline" data-action="add-campaign-task">Add coverage task</button>
       </section>
-      <fieldset class="form-stack"><legend>3. Access and budget</legend>
+      <fieldset class="form-stack"><legend>Access and budget</legend>
+        ${fundingNetwork ? `<label class="field">Total prize pool (${e(assetLabel(fundingNetwork))})
+          <input name="prizePool" inputmode="decimal" pattern="${decimalPattern}" value="${e(decimalAtoms(draft?.prizePoolAtoms, fundingNetwork.decimals) ?? '')}">
+          <small>Leave blank to fund exactly the listed rewards.</small></label>
+          <output data-prize-pool aria-live="polite"></output>` : ''}
         <div class="field-row"><label class="field">Deadline (local time)<input type="datetime-local" name="deadline" required value="${draft ? e(localDateTime(draft.deadlineAt)) : ''}"></label>
         <label class="field">Visibility<select name="visibility">${options([['qualified_preview', 'Qualified preview contributors'], ['invited', 'Invited accounts only']], draft?.visibility ?? 'qualified_preview')}</select></label></div>
         <label class="field" data-campaign-invites${draft?.visibility === 'invited' ? '' : ' hidden'}>Invited account IDs<input name="contributorIds" value="${e(draft?.contributorIds?.join(', ') ?? '')}"><small>Separate contributor account IDs with commas.</small></label>
@@ -124,13 +139,19 @@ const transition = (action, label) => `<button type="button" class="button butto
 const assetLabel = network => network.cluster === 'devnet' ? 'Devnet test USDC' : 'Localnet test SPL';
 const amount = (atoms, network) => {
   const decimal = decimalAtoms(atoms, network.decimals);
-  return decimal === null ? `${atoms} atoms · ${assetLabel(network)}` : `${decimal} ${assetLabel(network)} · ${atoms} atoms`;
+  return decimal === null ? 'Amount unavailable' : `${decimal} ${assetLabel(network)}`;
 };
 const transfer = (value, network) => `<p>${e(amount(value.amountAtoms, network))} · ${e(value.state.replaceAll('_', ' '))}</p>
-  ${value.signature ? `<p>Signature <code>${e(value.signature)}</code></p>` : ''}
+  ${value.signature ? `<p>${explorer(value.signature, network)}</p>` : ''}
   ${value.reason ? `<p>${e(value.reason.replaceAll('_', ' '))}</p>` : ''}`;
 
-function fundingPanel(campaign, escrow, fundingNetwork) {
+function explorer(signature, network) {
+  return network?.cluster === 'devnet' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)
+    ? `<a href="https://explorer.solana.com/tx/${e(signature)}?cluster=devnet" target="_blank" rel="noopener noreferrer">View on Solana Explorer</a>`
+    : `<code>${e(signature)}</code>`;
+}
+
+function fundingPanel(campaign, escrow, fundingNetwork, totals, walletFunding, pollarKey) {
   const revision = campaign.revisions.at(-1);
   if (!revision.fundingAmountAtoms) return '';
   const quote = escrow?.quote;
@@ -140,14 +161,26 @@ function fundingPanel(campaign, escrow, fundingNetwork) {
     ${network ? `<p>${e(amount(revision.fundingAmountAtoms, network))}</p>` : ''}
     ${canRequest ? `<p>Verify the developer’s account wallet in the companion before requesting the quote. Quoting locks the revision.</p>
       <button class="button button-outline" type="button" data-action="campaign-funding-quote">Quote and lock this revision</button>` : ''}
-    ${quote ? `<p>Revision <code>${e(quote.revisionSha256)}</code></p><p>Funding wallet <code>${e(quote.funder)}</code></p>
-      <p>Deposit token account <code>${e(quote.destination)}</code></p><p>Mint <code>${e(quote.network.mint)}</code></p>
-      <p>Memo <code>${e(quote.memo)}</code></p><p>Funding window ends ${e(new Date(quote.expiresAt).toLocaleString())}</p>
-      <button class="button button-outline" type="button" data-action="campaign-funding-download">Download funding quote</button>` : ''}
-    ${quote && !escrow.funding && fundingNetwork ? `<form data-form="campaign-funding-verify" class="form-stack">
-      <label class="field">Finalized funding signature<input name="signature" required maxlength="88"></label>
-      <button type="submit" class="button button-primary">Verify funding</button></form>` : ''}
-    ${escrow?.funding ? `<p>Finalized funding <code>${e(escrow.funding.signature)}</code></p>` : ''}
+    ${quote && !escrow.funding ? `<p>Funding window ends ${e(new Date(quote.expiresAt).toLocaleString())}</p>` : ''}
+    ${quote && !escrow.funding && walletFunding && !escrow.fundingSignature && campaign.state === 'draft' ? `
+      <label class="field">Devnet wallet<select data-campaign-wallet aria-label="Devnet wallet"><option>Finding wallets…</option></select></label>
+      <div class="actions">
+        <button class="button button-primary" type="button" data-action="campaign-wallet-fund" disabled>Fund with wallet</button>
+        ${pollarKey ? '<button class="button button-outline" type="button" data-action="campaign-wallet-fund" data-pollar="true" disabled>Fund with Pollar</button>' : ''}
+      </div>` : ''}
+    ${escrow?.fundingSignature && !escrow.funding ? `<p>Waiting for funding finality. ${explorer(escrow.fundingSignature, network)}</p>
+      <button class="button button-outline" type="button" data-action="campaign-funding-reconcile">Recheck funding</button>` : ''}
+    ${quote ? `<details><summary>Funding details</summary><p>Funding wallet <code>${e(quote.funder)}</code></p>
+      <p>Revision <code>${e(quote.revisionSha256)}</code></p><p>Mint <code>${e(quote.network.mint)}</code></p>
+      <button class="button button-outline" type="button" data-action="campaign-funding-download">Download funding quote</button>
+      ${!escrow.funding && !escrow.fundingSignature && fundingNetwork ? `<form data-form="campaign-funding-verify" class="form-stack">
+        <label class="field">Finalized funding signature<input name="signature" required maxlength="88"></label>
+        <button type="submit" class="button button-outline">Verify an existing transfer</button></form>` : ''}
+      </details>` : ''}
+    ${escrow?.funding ? `<p>Funding finalized. ${explorer(escrow.funding.signature, network)}</p>` : ''}
+    ${totals ? `<dl class="data-pairs run-summary">${[['Reserved', totals.reservedAtoms], ['Earned awaiting payment', totals.earnedAtoms],
+      ['Paid', totals.paidAtoms], ['Unallocated', totals.remainingAtoms]].map(([label, value]) =>
+      `<div><dt>${label}</dt><dd>${e(amount(value, network))}</dd></div>`).join('')}</dl>` : ''}
     ${escrow?.refund ? `<h3>Refund</h3>${transfer(escrow.refund, network)}` : ''}
     ${escrow?.funding && fundingNetwork && ['completed', 'cancelled'].includes(campaign.state) &&
       !['finalized', 'empty'].includes(escrow.refund?.state) ? `<button class="button button-outline" type="button" data-action="campaign-funding-refund">Request or reconcile refund</button>` : ''}
@@ -191,7 +224,7 @@ function assignmentCard(assignment, fundingNetwork) {
     </div></section>`;
 }
 
-export function campaignsView({ campaigns, projects = [], builds = [], report, unavailable, fundingNetwork, escrow }) {
+export function campaignsView({ campaigns, projects = [], builds = [], report, unavailable, fundingNetwork, escrow, walletFunding, pollarKey }) {
   if (unavailable) return '<h1>Campaigns</h1><p class="empty">This account or deployment lacks private campaign preview access.</p>';
   const campaign = report?.campaign;
   const latest = campaign?.revisions.at(-1);
@@ -218,7 +251,7 @@ export function campaignsView({ campaigns, projects = [], builds = [], report, u
         `<li>${e(campaign.revisions.at(-1).tasks[cell.taskIndex].title)} · ${cell.measured}/${cell.planned} measured,
           ${cell.accepted} accepted, ${cell.failed} failed, ${cell.blocked} blocked, ${cell.unverified} unverified, ${cell.missing} missing</li>`).join('')}</ul>
       <p>${report.acceptedTestUnits} accepted and ${report.reservedTestUnits} reserved nontransferable test units.</p></section>
-      ${fundingPanel(campaign, escrow, fundingNetwork)}
+      ${fundingPanel(campaign, escrow, fundingNetwork, report.fundingTotals, walletFunding, pollarKey)}
       ${report.assignments.map(assignment => assignmentCard(assignment, fundingNetwork)).join('')}` : ''}
     ${!campaign || (campaign.state === 'draft' && !escrow) ? displayBuilder(projects, builds, campaign, fundingNetwork) : ''}`;
 }
@@ -229,6 +262,9 @@ export function campaignDraft(form, data) {
     const get = name => row.querySelector('[name="' + name + '"]')?.value ?? '';
     const [runtimeClass, kind] = get('lane').split(':');
     const dedicated = runtimeClass === 'dedicated_runner';
+    if (!dedicated && get('partialReward').trim() && !get('reward').trim()) {
+      throw new Error('Set a per-assignment reward before adding a partial payment.');
+    }
     return {
       title: get('taskTitle'), instructions: get('instructions'), buildId: get('buildId'), count: Number(get('count')),
       runtimeClass, kind, maximumDurationSeconds: Number(get('duration')),
@@ -239,8 +275,8 @@ export function campaignDraft(form, data) {
         ...(get('maximumNetworkLatencyMs') && { maximumNetworkLatencyMs: Number(get('maximumNetworkLatencyMs')) }),
         testUnits: Number(get('testUnits')), stopTestUnits: Number(get('stopTestUnits')),
         trainingEligible: row.querySelector('[name=training]').checked }),
-      ...(!dedicated && get('amountAtoms') && { compensation: { amountAtoms: get('amountAtoms').trim(),
-        partialAtoms: get('partialAtoms').trim() || '0' } }),
+      ...(!dedicated && get('reward') && { compensation: { amountAtoms: tokenAtoms(get('reward')),
+        partialAtoms: get('partialReward').trim() ? tokenAtoms(get('partialReward')) : '0' } }),
       ...(dedicated && { scenario: get('scenario'), ...(get('scenario') === 'wallet-transfer' && {
         expectedTransaction: { network: get('expectedNetwork'), recipient: get('expectedRecipient').trim(),
           lamports: Number(get('expectedLamports')), ...(get('expectedPayer').trim() && { payer: get('expectedPayer').trim() }) },
@@ -251,5 +287,33 @@ export function campaignDraft(form, data) {
   return { projectId, title: data.get('title'), objective: data.get('objective'), tasks, deadlineAt: new Date(data.get('deadline')).getTime(),
     visibility: data.get('visibility'),
     ...(data.get('visibility') === 'invited' && { contributorIds: data.get('contributorIds').split(/[,\s]+/).filter(Boolean) }),
+    ...(data.get('prizePool')?.trim() && { prizePoolAtoms: tokenAtoms(data.get('prizePool')) }),
     budgetTestUnits: Number(data.get('budget')), retentionDays: Number(data.get('retention')) };
+}
+
+
+export function updatePrizePool(form) {
+  const output = form?.querySelector('[data-prize-pool]');
+  if (!output) return;
+  try {
+    const tasks = [...form.querySelectorAll('[data-campaign-task]')].flatMap(row => {
+      const reward = row.querySelector('[name=reward]');
+      if (!reward || reward.disabled || !reward.value.trim()) return [];
+      return [{ reward: BigInt(tokenAtoms(reward.value)), count: BigInt(row.querySelector('[name=count]').value) }];
+    });
+    const allocated = tasks.reduce((total, task) => total + task.count * task.reward, 0n);
+    const pool = form.elements.prizePool.value.trim();
+    const budget = pool ? BigInt(tokenAtoms(pool)) : allocated;
+    if (!allocated) output.value = '';
+    else if (budget < allocated) output.value = 'The prize pool is too small for the planned assignments.';
+    else {
+      const planned = tasks.reduce((count, task) => count + task.count, 0n);
+      const reward = tasks[0].reward;
+      output.value = tasks.every(task => task.reward === reward)
+        ? `${planned} planned · up to ${budget / reward} affordable at this reward`
+        : `${planned} paid assignments fit the prize pool`;
+    }
+  } catch {
+    output.value = '';
+  }
 }

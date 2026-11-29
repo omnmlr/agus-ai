@@ -1,7 +1,7 @@
 import { ApiError, createApi, readApk } from './api.mjs';
 import { account, authView, buildOptions, deviceOptions, devicesView, escape, inboxView, integrationsView, invitationLinkView, invitationReview, invitationRows, navigation, paymentView, projectsView, requestsView, resultsView, runComparison, runDetail, runHistory, runsView, settingsView, workspaceView } from './views.mjs';
 
-import { campaignDraft, campaignsView, campaignTask, updateCampaignTask } from './campaigns.mjs';
+import { campaignDraft, campaignsView, campaignTask, updateCampaignTask, updatePrizePool } from './campaigns.mjs';
 
 const sessionKey = 'agus-console-session';
 const googleKey = 'agus-google-pkce';
@@ -100,6 +100,37 @@ async function refreshSessionIfDue() {
   await sessionRefresh;
 }
 
+async function loadCampaignWallets() {
+  const picker = elements.screen.querySelector('[data-campaign-wallet]');
+  if (!picker) return;
+  const buttons = elements.screen.querySelectorAll('[data-action=campaign-wallet-fund]');
+  try {
+    const { solanaWalletStandardAdapters } = await import('./campaign-wallet-sdk.mjs');
+    const wallets = solanaWalletStandardAdapters();
+    picker.replaceChildren(...(wallets.length ? wallets.map(wallet => new Option(wallet.meta.label, wallet.type))
+      : [new Option('No compatible browser wallet found', '')]));
+    for (const button of buttons) button.disabled = wallets.length === 0;
+  } catch {
+    picker.replaceChildren(new Option('Wallet options are unavailable', ''));
+  }
+}
+
+async function reconcileCampaignFunding(path, signature, attempts = 1) {
+  for (let index = 0; index < attempts; index++) {
+    try {
+      await api.post(path + '/verify', { signature });
+      await navigate();
+      notice('Funding finalized. This campaign can now be published.');
+      return;
+    } catch (error) {
+      if (error.code !== 'FUNDING_UNCONFIRMED') throw error;
+      if (index + 1 < attempts) await new Promise(resolve => setTimeout(resolve, 2_000));
+    }
+  }
+  await navigate();
+  notice('Funding is awaiting Devnet finality.');
+}
+
 async function navigate() {
   const currentVersion = ++state.routeVersion;
   const { page, selected } = route();
@@ -134,6 +165,8 @@ async function navigate() {
     if (page === 'campaigns') {
       elements.screen.innerHTML = campaignsView(data);
       for (const row of elements.screen.querySelectorAll('[data-campaign-task]')) updateCampaignTask(row);
+      updatePrizePool(document.getElementById('campaign-form'));
+      void loadCampaignWallets();
     }
     if (page === 'workspace' || page === 'builds') elements.screen.innerHTML = workspaceView(data, page === 'builds');
     if (page === 'projects') elements.screen.innerHTML = projectsView(data, selected);
@@ -639,11 +672,13 @@ const actions = {
     const projectId = document.getElementById('campaign-form').elements.projectId.value;
     area.insertAdjacentHTML('beforeend', campaignTask(state.data.builds.filter(build => build.projectId === projectId), {}, state.data.fundingNetwork));
     updateCampaignTask(area.lastElementChild);
+    updatePrizePool(document.getElementById('campaign-form'));
     area.lastElementChild.querySelector('[name=taskTitle]').focus();
   },
   'remove-campaign-task': button => {
     const row = button.closest('[data-campaign-task]');
     if (row.parentElement.children.length > 1) row.remove();
+    updatePrizePool(document.getElementById('campaign-form'));
   },
   'campaign-transition': async button => {
     const campaign = state.data.report.campaign;
@@ -663,6 +698,46 @@ const actions = {
     if (!confirm('Lock this revision to the verified funding wallet and exact test amount?')) return;
     await api.post('/campaigns/' + campaign.id + '/funding/quote', { expectedRevision: campaign.revision });
     await navigate();
+  },
+  'campaign-wallet-fund': async button => {
+    const { escrow, pollarKey, report } = state.data;
+    const path = '/campaigns/' + encodeURIComponent(report.campaign.id) + '/funding';
+    const walletType = elements.screen.querySelector('[data-campaign-wallet]').value;
+    const { authorizeFundingWallet, solanaWalletStandardAdapters } = await import('./campaign-wallet-sdk.mjs');
+    const wallet = solanaWalletStandardAdapters().find(adapter => adapter.type === walletType);
+    if (!wallet) throw new Error('Select an installed wallet that supports Devnet.');
+    let authorized;
+    try {
+      authorized = await authorizeFundingWallet(wallet, escrow.quote.funder, button.dataset.pollar ? pollarKey : null);
+      const prepared = await api.post(path + '/transaction', {});
+      if (prepared.escrow.funding) { await navigate(); return; }
+      let signature = prepared.escrow.fundingSignature;
+      if (!signature) {
+        const signedTransaction = await authorized.sign(prepared.transaction);
+        const result = await api.post(path + '/submit', { signedTransaction });
+        if (result.escrow.funding) { await navigate(); return; }
+        signature = result.escrow.fundingSignature;
+      }
+      await reconcileCampaignFunding(path, signature, 8);
+    } catch (error) {
+      if (error.code === 'settlement_rpc_unavailable') await navigate();
+      throw error;
+    } finally {
+      authorized?.close();
+    }
+  },
+  'campaign-funding-reconcile': async () => {
+    const path = '/campaigns/' + encodeURIComponent(state.selected) + '/funding';
+    const signature = state.data.escrow.fundingSignature;
+    try {
+      await api.post(path + '/verify', { signature });
+    } catch (error) {
+      if (error.code !== 'FUNDING_UNCONFIRMED') throw error;
+      await api.post(path + '/submit', {}).catch(retry => {
+        if (!['settlement_rpc_unavailable', 'quote_expired'].includes(retry.code)) throw retry;
+      });
+    }
+    await reconcileCampaignFunding(path, signature, 4);
   },
   'campaign-funding-download': () => {
     downloadJson('agus-campaign-funding-quote.json', state.data.escrow.quote);
@@ -809,13 +884,17 @@ document.addEventListener('change', ({ target }) => {
       }
     }
     const row = target.closest('[data-campaign-task]');
-    if (row && ['lane', 'scenario'].includes(target.name)) updateCampaignTask(row);
+    if (row && ['lane', 'scenario'].includes(target.name)) {
+      updateCampaignTask(row);
+      updatePrizePool(target.form);
+    }
   }
   if (['run-form', 'request-form'].includes(target.form?.id)) updateWorkloadFields(target.form, target.name);
 });
 
 document.addEventListener('input', ({ target }) => {
   if (target.id === 'run-search') applyRunFilters();
+  if (target.form?.id === 'campaign-form') updatePrizePool(target.form);
 });
 document.querySelector('.skip-link').addEventListener('click', (event) => {
   event.preventDefault();

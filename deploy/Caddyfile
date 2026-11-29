@@ -25,7 +25,7 @@
 	}
 	handle {
 		root * /srv/agus-ai
-		header Content-Security-Policy "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+		header Content-Security-Policy "default-src 'self'; connect-src 'self' https://sdk.api.pollar.xyz; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
 		encode gzip
 		@trailing path_regexp trailing ^(/(?:[a-z0-9-]+/)*[a-z0-9-]+)/$
 		redir @trailing {re.trailing.1} 308
